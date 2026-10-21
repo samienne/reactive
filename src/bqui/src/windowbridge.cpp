@@ -362,7 +362,8 @@ std::optional<std::chrono::microseconds> WindowBridge::onFrame(
 
     if (resized_)
     {
-        painter_.setSize(aseWindow.getSize());
+        painter_.setSize(aseWindow.getScaledSize(),
+                aseWindow.getScalingFactor());
         resized_ = false;
     }
 
