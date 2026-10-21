@@ -135,6 +135,10 @@ GlRenderState::GlRenderState(GlDispatchedContext& dispatcher) :
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_FRAMEBUFFER_SRGB);
 
+        // Texture rows are uploaded tightly packed; the GL default of 4
+        // would pad rows of 1- and 3-byte pixels.
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
 #ifdef GLX_EXT_swap_control
         //glXSwapIntervalEXT(dpy, glxWin_, 1);
         //glXSwapIntervalSGI(1);
