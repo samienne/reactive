@@ -37,7 +37,11 @@ namespace avg
         Painter& operator=(Painter const&) = delete;
         Painter& operator=(Painter&&) = delete;
 
-        void setSize(ase::Vector2i size);
+        /**
+         * @brief Fit the projection to a framebuffer of @p pixelSize, one
+         * logical unit to @p scalingFactor pixels.
+         */
+        void setSize(ase::Vector2i pixelSize, float scalingFactor);
 
         ase::UniformSet const& getUniformSet() const;
 
