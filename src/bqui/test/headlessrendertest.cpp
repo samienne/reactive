@@ -108,7 +108,8 @@ namespace
                 avg::Color(0.5f, 0.5f, 0.5f, 1));
 
         avg::Painter painter(memory, context);
-        painter.setSize(window.getSize());
+        painter.setSize(window.getScaledSize(),
+                window.getScalingFactor());
         painter.clearWindow(window);
         painter.paintToWindow(window, drawing);
         painter.presentWindow(window);
