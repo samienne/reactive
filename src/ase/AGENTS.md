@@ -5,8 +5,9 @@
 (2026-11-22); the GL state cache note against `51acd0f9` (2026-12-03); the
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count
-and draw order notes against `882e35a7` (2026-12-27); the WGL pixel format
-note against `bd81421e` (2027-01-01).*
+and draw order notes against `882e35a7` (2026-12-27); the texture note
+against `f3ed6e5` (2026-10-22); the WGL pixel format note against `bd81421e`
+(2027-01-01).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -293,6 +294,13 @@ are in the top-level `docs/`.
   handles. `asAttachments()` is null for a framebuffer not described by
   attachments. `asetest` includes ase's private `src/` headers on purpose, to
   test the cache and `sortDraws`.
+- **Textures and uploads.** `FORMAT_R8` is a linear single-channel 8-bit
+  format (avg's glyph coverage); the GL context sets `GL_UNPACK_ALIGNMENT` to 1
+  once at setup so its odd-width rows upload tightly packed.
+  `CommandBuffer::pushSubUpload` replaces a rectangle of an existing texture
+  (`glTexSubImage2D`). The GL queue (`src/gl/glrenderstate.cpp`) sorts only
+  the runs of draw commands between non-draw commands, so an upload, whole or
+  sub-image, keeps its place relative to the draws around it.
 - The root `meson.build` adds MSVC-style flags (`/wd4251`, `/bigobj`, `/UNICODE`)
   for any Windows build; those assume an MSVC-compatible driver, which is why
   clang must be `clang-cl`, not `clang++` (the build notes in the repo-root
