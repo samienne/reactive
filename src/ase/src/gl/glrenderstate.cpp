@@ -392,6 +392,28 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
 
             continue;
         }
+        else if (std::holds_alternative<TextureSubUploadCommand>(renderCommand))
+        {
+            ZoneScopedN("Texture sub upload command");
+            auto&& uploadCommand =
+                std::get<TextureSubUploadCommand>(renderCommand);
+            auto&& glTexture = uploadCommand.target.getImpl<GlTexture>();
+
+            gl.glActiveTexture(GL_TEXTURE0);
+
+            glTexture.setSubData(
+                    d,
+                    gl,
+                    uploadCommand.offset,
+                    uploadCommand.size,
+                    uploadCommand.data
+                    );
+
+            if (!activeTextures_.empty())
+                activeTextures_[0] = glTexture.getGlObjectId();
+
+            continue;
+        }
 
         {
         ZoneScopedN("Draw command");
