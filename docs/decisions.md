@@ -6,7 +6,7 @@ entries against `3ba9415` (2026-09-28); the pixel readback entry against
 `f1595378` (2026-11-22); the remote window adapter in the frame loop entry
 against `b35b75f0` (2026-11-29); the draw order entry against `882e35a7`
 (2026-12-27); the text entries against `f1784a9a` (2026-12-03); the shader
-interface entry against `46124af6` (2026-11-11); the standard memory resources
+interface entry against `57bdee54` (2026-11-12); the standard memory resources
 entry against `40e6d4f0` (2027-01-01).*
 
 Why non-obvious choices were made, so they are not re-litigated. Newest first.
