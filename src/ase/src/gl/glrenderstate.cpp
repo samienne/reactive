@@ -41,12 +41,22 @@ namespace ase
 
 namespace
 {
+    // Depth settles these among themselves, so they keep their submission
+    // order; everything else is drawn back to front by z, as blended draws
+    // are.
+    bool drawsInAnyOrder(GlPipeline const& pipeline)
+    {
+        return !pipeline.isBlendEnabled()
+            && pipeline.isDepthTestEnabled()
+            && pipeline.isDepthWriteEnabled();
+    }
+
     DrawKey drawKey(RenderCommand const& command)
     {
         DrawCommand const& draw = std::get<DrawCommand>(command);
         return DrawKey{
                 &draw.getFramebuffer().getImpl<FramebufferImpl>(),
-                draw.getPipeline().getImpl<GlPipeline>().isBlendEnabled(),
+                !drawsInAnyOrder(draw.getPipeline().getImpl<GlPipeline>()),
                 draw.getZ()
                 };
     }
@@ -176,9 +186,9 @@ void GlRenderState::submit(CommandBuffer&& commands)
 
 void GlRenderState::clear(Dispatched, GLbitfield mask)
 {
-    if (!enableDepthWrite_ && (mask & GL_DEPTH_BUFFER_BIT))
+    if (!depthWrite_ && (mask & GL_DEPTH_BUFFER_BIT))
     {
-        enableDepthWrite_ = true;
+        depthWrite_ = true;
         glDepthMask(GL_TRUE);
     }
 
@@ -425,11 +435,23 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         else
             count = vertexBuffer.getSize() / pipeline.getVertexSpec().getStride();
 
-        bool const depthWrite = !pipeline.isBlendEnabled();
-        if (enableDepthWrite_ != depthWrite)
+        if (depthTest_ != pipeline.isDepthTestEnabled())
         {
-            enableDepthWrite_ = depthWrite;
-            glDepthMask(depthWrite ? GL_TRUE : GL_FALSE);
+            depthTest_ = pipeline.isDepthTestEnabled();
+            if (depthTest_)
+            {
+                glEnable(GL_DEPTH_TEST);
+            }
+            else
+            {
+                glDisable(GL_DEPTH_TEST);
+            }
+        }
+
+        if (depthWrite_ != pipeline.isDepthWriteEnabled())
+        {
+            depthWrite_ = pipeline.isDepthWriteEnabled();
+            glDepthMask(depthWrite_ ? GL_TRUE : GL_FALSE);
         }
 
         if (blendEnabled_ != pipeline.isBlendEnabled())

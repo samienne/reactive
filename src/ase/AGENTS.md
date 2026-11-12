@@ -8,7 +8,8 @@ pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count and
 draw order notes against `882e35a7` (2026-12-27); the texture note against
 `f1784a9a` (2026-12-03); the WGL pixel format note against `bd81421e`
 (2027-01-01); the shader interface section against `43658e69` (2026-11-12);
-the format note against `ede84a6b` (2026-11-11).*
+the format note against `ede84a6b` (2026-11-11); the command buffer section
+against `1da30d6a` (2026-11-11).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -320,6 +321,46 @@ are in the top-level `docs/`.
   for any Windows build; those assume an MSVC-compatible driver, which is why
   clang must be `clang-cl`, not `clang++` (the build notes in the repo-root
   `AGENTS.md` cover this).
+
+## Command buffer and draw order
+
+A `CommandBuffer` (`commandbuffer.h`) is a vector of `RenderCommand`
+(`rendercommand.h`), a variant of `DrawCommand`, `ClearCommand`,
+`FenceCommand`, `BufferUploadCommand`, `TextureUploadCommand`,
+`ReadbackCommand` and `TextureSubUploadCommand`. A queue takes the buffer
+whole on `submit`; the dummy queue draws nothing, signals fences on submit
+and, with `recordSubmissions(true)`, keeps the buffers for a test to read
+back (avg's `test/renderingtest.cpp`).
+
+- **Runs and the fence rule.** The GL queue reorders draws for state
+  batching, but only within a *run*: the maximal sequence of consecutive
+  `DrawCommand`s. Every non-draw command ends the run before it, so a clear,
+  fence or upload keeps its place relative to the draws on either side.
+- **The sort key.** `drawKey` treats a draw as opaque for `sortDraws` only
+  when its pipeline is unblended, depth-tested *and* depth-writing (depth
+  settles those among themselves); every other draw, such as a full-screen
+  effect pass with depth off, is sorted back to front by z like a blended
+  one (the painter assigns a lower z to a later-painted element, so this is
+  paint order).
+- **Pipeline state.** `makePipeline(program, spec, PipelineDesc)`
+  (`pipelinedesc.h`) is the one creation path; `makePipelineWithBlend` is a
+  wrapper that sets `blend`. `PipelineDesc` holds an optional `BlendFunc`,
+  `depthTest` (default on), `depthWrite`, which left unset resolves
+  (`writesDepth()`) to on for an opaque and off for a blended pipeline, the
+  behaviour the GL state used to derive from the blend flag, and `cullMode`
+  (default off); `makePipelineWithBlend` takes the cull mode too. Every
+  backend's pipeline reports `isBlendEnabled`, `isDepthTestEnabled` and
+  `isDepthWriteEnabled`; the dummy stores the desc. `GlRenderState` tracks
+  depth test, depth mask and blend enable as three separate booleans
+  initialised to the GL defaults it sets up (`GL_DEPTH_TEST` on, mask true,
+  blend off), switches each when the pipeline differs, and compares the
+  blend factors on every blended draw rather than only when blending turns
+  on. A clear with the depth bit forces the mask back on first, since
+  `glClear` obeys it, and the next draw restores its pipeline's mask.
+- **What CI does not run.** All of the above compiles on every leg and the
+  dummy tests cover the pipeline flags, but no GL context runs in CI: the depth switches in
+  `glrenderstate.cpp` have only been compiled. A change there needs a
+  manual run of an app or `bquiheadlesstest` on a machine with a driver.
 
 ## Shader interface and uniforms
 

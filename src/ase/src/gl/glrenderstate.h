@@ -75,7 +75,8 @@ namespace ase
         uint64_t boundUniformSetVersion_ = 0;
         std::vector<GLint> activeAttribs_;
         std::vector<std::optional<btl::UniqueId>> activeTextures_;
-        bool enableDepthWrite_ = true;
+        bool depthTest_ = true;
+        bool depthWrite_ = true;
         bool blendEnabled_ = false;
         CullMode cullMode_ = CullMode::Off;
     };

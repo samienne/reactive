@@ -1,7 +1,7 @@
 #pragma once
 
 #include "blendmode.h"
-#include "cullmode.h"
+#include "pipelinedesc.h"
 #include "format.h"
 #include "shaderlanguage.h"
 #include "shaderstage.h"
@@ -75,14 +75,7 @@ namespace ase
         virtual std::shared_ptr<PipelineImpl> makePipeline(
                 Program program,
                 VertexSpec spec,
-                CullMode cullMode) = 0;
-
-        virtual std::shared_ptr<PipelineImpl> makePipelineWithBlend(
-                Program program,
-                VertexSpec spec,
-                BlendMode srcFactor,
-                BlendMode dstFactor,
-                CullMode cullMode) = 0;
+                PipelineDesc desc) = 0;
 
         virtual std::shared_ptr<UniformSetImpl> makeUniformSetImpl(
                 ShaderInterface iface) = 0;

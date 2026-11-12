@@ -1,6 +1,6 @@
 #include "glplatform.h"
 
-#include <ase/cullmode.h>
+#include <ase/pipelinedesc.h>
 #include <ase/dispatcher.h>
 #include <ase/pipelineimpl.h>
 
@@ -20,15 +20,7 @@ namespace ase
                 GlRenderContext& context,
                 Program program,
                 VertexSpec vertexSpec,
-                CullMode cullMode);
-
-        GlPipeline(
-                GlRenderContext& context,
-                Program program,
-                VertexSpec vertexSpec,
-                BlendMode srcFactor,
-                BlendMode dstFactor,
-                CullMode cullMode);
+                PipelineDesc desc);
 
         GlPipeline(GlPipeline const& rhs) = default;
         GlPipeline(GlPipeline&& rhs) noexcept = default;
@@ -43,6 +35,8 @@ namespace ase
         virtual Program const& getProgram() const override;
         VertexSpec const& getVertexSpec() const override;
         bool isBlendEnabled() const override;
+        bool isDepthTestEnabled() const override;
+        bool isDepthWriteEnabled() const override;
         BlendMode getSrcFactor() const;
         BlendMode getDstFactor() const;
         CullMode getCullMode() const;
@@ -54,6 +48,8 @@ namespace ase
         BlendMode dstFactor_;
         bool blendEnabled_;
         CullMode cullMode_;
+        bool depthTest_;
+        bool depthWrite_;
     };
 } // namespace ase
 

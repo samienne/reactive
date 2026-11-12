@@ -82,30 +82,13 @@ std::shared_ptr<GlFramebuffer> GlObjectManager::makeFramebuffer()
 std::shared_ptr<GlPipeline> GlObjectManager::makePipeline(
         Program program,
         VertexSpec spec,
-        CullMode cullMode)
+        PipelineDesc desc)
 {
     return std::make_shared<GlPipeline>(
             context_,
             std::move(program),
             std::move(spec),
-            cullMode
-            );
-}
-
-std::shared_ptr<GlPipeline> GlObjectManager::makePipelineWithBlend(
-        Program program,
-        VertexSpec spec,
-        BlendMode srcFactor,
-        BlendMode dstFactor,
-        CullMode cullMode)
-{
-    return std::make_shared<GlPipeline>(
-            context_,
-            std::move(program),
-            std::move(spec),
-            srcFactor,
-            dstFactor,
-            cullMode
+            desc
             );
 }
 

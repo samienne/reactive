@@ -15,31 +15,16 @@ GlPipeline::GlPipeline(
         GlRenderContext& /*context*/,
         Program program,
         VertexSpec vertexSpec,
-        CullMode cullMode
+        PipelineDesc desc
         ) :
     program_(std::move(program)),
     vertexSpec_(vertexSpec),
-    srcFactor_(BlendMode::Zero),
-    dstFactor_(BlendMode::Zero),
-    blendEnabled_(false),
-    cullMode_(cullMode)
-{
-}
-
-GlPipeline::GlPipeline(
-        GlRenderContext& /*context*/,
-        Program program,
-        VertexSpec vertexSpec,
-        BlendMode srcFactor,
-        BlendMode dstFactor,
-        CullMode cullMode
-        ) :
-    program_(std::move(program)),
-    vertexSpec_(vertexSpec),
-    srcFactor_(srcFactor),
-    dstFactor_(dstFactor),
-    blendEnabled_(true),
-    cullMode_(cullMode)
+    srcFactor_(desc.blend ? desc.blend->srcFactor : BlendMode::Zero),
+    dstFactor_(desc.blend ? desc.blend->dstFactor : BlendMode::Zero),
+    blendEnabled_(desc.blend.has_value()),
+    cullMode_(desc.cullMode),
+    depthTest_(desc.depthTest),
+    depthWrite_(desc.writesDepth())
 {
 }
 
@@ -50,7 +35,9 @@ bool GlPipeline::operator==(GlPipeline const& rhs) const
         && blendEnabled_ == rhs.blendEnabled_
         && srcFactor_ == rhs.srcFactor_
         && dstFactor_ == rhs.dstFactor_
-        && cullMode_ == rhs.cullMode_;
+        && cullMode_ == rhs.cullMode_
+        && depthTest_ == rhs.depthTest_
+        && depthWrite_ == rhs.depthWrite_;
 }
 
 bool GlPipeline::operator!=(GlPipeline const& rhs) const
@@ -60,7 +47,9 @@ bool GlPipeline::operator!=(GlPipeline const& rhs) const
         || blendEnabled_ != rhs.blendEnabled_
         || srcFactor_ != rhs.srcFactor_
         || dstFactor_ != rhs.dstFactor_
-        || cullMode_ != rhs.cullMode_;
+        || cullMode_ != rhs.cullMode_
+        || depthTest_ != rhs.depthTest_
+        || depthWrite_ != rhs.depthWrite_;
 }
 
 bool GlPipeline::operator<(GlPipeline const& rhs) const
@@ -73,6 +62,12 @@ bool GlPipeline::operator<(GlPipeline const& rhs) const
 
     if (dstFactor_ != rhs.dstFactor_)
         return dstFactor_ < rhs.dstFactor_;
+
+    if (depthTest_ != rhs.depthTest_)
+        return !depthTest_;
+
+    if (depthWrite_ != rhs.depthWrite_)
+        return !depthWrite_;
 
     if (program_ != rhs.program_)
         return program_ < rhs.program_;
@@ -96,6 +91,16 @@ VertexSpec const& GlPipeline::getVertexSpec() const
 bool GlPipeline::isBlendEnabled() const
 {
     return blendEnabled_;
+}
+
+bool GlPipeline::isDepthTestEnabled() const
+{
+    return depthTest_;
+}
+
+bool GlPipeline::isDepthWriteEnabled() const
+{
+    return depthWrite_;
 }
 
 BlendMode GlPipeline::getSrcFactor() const

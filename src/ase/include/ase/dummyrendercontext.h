@@ -51,14 +51,7 @@ namespace ase
         std::shared_ptr<PipelineImpl> makePipeline(
                 Program program,
                 VertexSpec spec,
-                CullMode cullMode) override;
-
-        std::shared_ptr<PipelineImpl> makePipelineWithBlend(
-                Program program,
-                VertexSpec spec,
-                BlendMode srcFactor,
-                BlendMode dstFactor,
-                CullMode cullMode) override;
+                PipelineDesc desc) override;
 
         std::shared_ptr<UniformSetImpl> makeUniformSetImpl(
                 ShaderInterface iface) override;
