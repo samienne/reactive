@@ -3,7 +3,8 @@
 *Last verified against `44d4091` (2026-07-22); the text sections against
 `f1784a9a` (2026-12-03); the painter section against `57bdee54` (2026-11-12);
 the shapes-and-drawings and render tree sections against `9d5d788e`
-(2026-11-12).*
+(2026-11-12); the effects section, and the effect notes in those two
+sections, against `89a1d5bc` (2026-11-12).*
 
 Internals, entry points, and traps for the vector-graphics layer. Concepts and
 usage are in `readme.md`; project-wide conventions are in the top-level `docs/`.
