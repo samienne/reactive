@@ -26,7 +26,7 @@ void GlxFramebuffer::makeCurrent(
     auto& glxContext = reinterpret_cast<GlxDispatchedContext&>(context);
 
     glxContext.makeCurrent(dispatched, window_);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    renderState.bindFramebuffer(dispatched, gl, 0);
 
     renderState.setViewport(dispatched, pixelSize_);
 }

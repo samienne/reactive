@@ -199,6 +199,16 @@ void GlRenderState::invalidateTextures(Dispatched)
     activeTextures_.clear();
 }
 
+void GlRenderState::bindFramebuffer(Dispatched, GlFunctions const& gl,
+        GLuint framebuffer)
+{
+    if (boundFramebufferObject_ != framebuffer)
+    {
+        boundFramebufferObject_ = framebuffer;
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    }
+}
+
 void GlRenderState::setScissor(Dispatched,
         std::optional<ScissorRect> const& scissor)
 {
@@ -232,6 +242,8 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
 
     boundFramebuffer_ = nullptr;
     boundUniformSet_ = nullptr;
+    // Framebuffers are deleted outside this state, which rebinds 0 unseen.
+    boundFramebufferObject_ = std::nullopt;
     for (auto i = commands.begin(); i != commands.end(); ++i)
     {
         RenderCommand& renderCommand = *i;
