@@ -371,6 +371,12 @@ int App::runUntil(bq::signal::AnySignal<bool> running)
 
     auto sync = [&]()
     {
+        std::vector<std::pair<Window, widget::AnyWidget>> pending;
+        {
+            std::lock_guard<std::mutex> lock(d()->pendingMutex_);
+            pending.swap(d()->pendingMounts_);
+        }
+
         std::vector<Window> windows = d()->getWindows();
 
         std::vector<btl::shared<WindowBridge>> next;
@@ -387,12 +393,6 @@ int App::runUntil(bq::signal::AnySignal<bool> running)
                 next.push_back(std::move(impl));
             else
                 departing.push_back(std::move(impl));
-        }
-
-        std::vector<std::pair<Window, widget::AnyWidget>> pending;
-        {
-            std::lock_guard<std::mutex> lock(d()->pendingMutex_);
-            pending.swap(d()->pendingMounts_);
         }
 
         for (auto& mount : pending)
