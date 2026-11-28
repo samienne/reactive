@@ -21,12 +21,13 @@ WglFramebuffer::WglFramebuffer(WglWindow& window) :
 
 void WglFramebuffer::makeCurrent(Dispatched dispatched,
         GlDispatchedContext& context, GlRenderState& renderState,
-        GlFunctions const& /*gl*/) const
+        GlFunctions const& gl) const
 {
     auto& wglContext = reinterpret_cast<WglDispatchedContext&>(
             context);
 
     wglContext.makeCurrent(dispatched, window_);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
     renderState.setViewport(dispatched, pixelSize_);
 }
