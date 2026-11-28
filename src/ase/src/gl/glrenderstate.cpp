@@ -305,6 +305,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
     }
 
     boundFramebuffer_ = nullptr;
+    boundUniformSet_ = nullptr;
     for (auto i = commands.begin(); i != commands.end(); ++i)
     {
         RenderCommand& renderCommand = *i;
