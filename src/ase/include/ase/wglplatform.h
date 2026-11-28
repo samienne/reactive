@@ -30,7 +30,7 @@ namespace ase
 
         bool isBackgroundQueueEnabled() const override;
 
-        HGLRC createRawContext(int minor, int major);
+        HGLRC createRawContext(HGLRC shareContext);
         HDC getDummyDc() const;
         PIXELFORMATDESCRIPTOR getPixelFormatDescriptor() const;
 
