@@ -2,7 +2,8 @@
 
 *Last verified against `a662f42` (2026-08-22); the pixel readback note against
 `5a26b28f` (2026-11-22); the fence and backpressure notes against `f1595378`
-(2026-11-22); the GL state cache note against `16185fb9` (2026-11-28).*
+(2026-11-22); the GL state cache note against `16185fb9` (2026-11-28); the
+OpenGL version note against `2a1b2956` (2026-11-28).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -21,6 +22,17 @@ are in the top-level `docs/`.
 - The Windows GPU/rendering path lives under `src/windows/` and `src/gl/` — this
   is where to look for Windows rendering performance or context-selection issues
   (integrated-vs-discrete GPU, vsync).
+- **The minimum is OpenGL 3.3 core profile on both GLX and WGL.** The shaders
+  are `#version 330` and the backend relies on sync objects, VAOs and
+  `glGetStringi`, so nothing may use compatibility-profile features. WGL asks
+  for exactly 3.3 core (a driver may hand back 3.3 even when it supports more)
+  and throws when the driver refuses, never falling back to a compatibility
+  context. Every context in a share group is created with the same attributes,
+  and WGL joins the group at creation (`hShareContext`) rather than through
+  `wglShareLists`. GLX also asks for 3.3 core (its 4.0 attempt is switched off
+  by `gl4Enabled_`), but **unfixed**, it still falls back to a legacy
+  `glXCreateNewContext` context when that fails, on which the shaders cannot
+  run.
 - A backend owns its window's lifetime in the `WindowImpl` destructor —
   `GlxWindow` destroys its X window there and `WglWindow` its `HWND`. Leaving
   that out does not fail a test: nothing closes a window while the app runs
