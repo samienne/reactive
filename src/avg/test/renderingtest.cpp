@@ -140,3 +140,23 @@ TEST_F(Rendering, opaqueFirstThenBlendedInPaintOrder)
             EXPECT_FLOAT_EQ(0.0f, blended[i]);
     }
 }
+
+TEST_F(Rendering, drawsCarryTheirVerticesZ)
+{
+    Drawing drawing(memory());
+    drawing += fillRect(Color(1.0f, 0.0f, 0.0f, 0.5f));
+    drawing += fillRect(Color(0.0f, 1.0f, 0.0f, 1.0f));
+
+    auto rendered = render(drawing);
+    auto draws = rendered.draws();
+    ASSERT_EQ(2u, draws.size());
+
+    for (auto draw : draws)
+    {
+        auto vertices = rendered.vertices(*draw);
+        ASSERT_FALSE(vertices.empty());
+        EXPECT_FLOAT_EQ(vertices[6], draw->getZ());
+    }
+
+    EXPECT_GT(draws[1]->getZ(), draws[0]->getZ());
+}
