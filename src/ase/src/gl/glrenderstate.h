@@ -64,12 +64,12 @@ namespace ase
         GLuint boundProgram_ = 0;
         GLuint boundVbo_ = 0;
         GLuint boundIbo_ = 0;
-        GLenum srcFactor_ = 0;
-        GLenum dstFactor_ = 0;
+        GLenum srcFactor_ = GL_ONE;
+        GLenum dstFactor_ = GL_ZERO;
         GlUniformSet const* boundUniformSet_ = nullptr;
         std::vector<GLint> activeAttribs_;
         std::vector<GLuint> activeTextures_;
-        bool enableDepthWrite_ = false;
+        bool enableDepthWrite_ = true;
         bool blendEnabled_ = false;
     };
 } // namespace ase
