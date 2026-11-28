@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
 namespace avg
 {
@@ -46,14 +47,15 @@ struct Overloaded : Ts...
 
 template <class... Ts> Overloaded(Ts...) -> Overloaded<Ts...>;
 
-// Vertex: rgbaxyz
-using Vertex = std::array<float, 7>;
+// Vertex: rgbaxyzuv
+using Vertex = std::array<float, 9>;
 using Vertices = pmr::vector<Vertex>;
 
 struct Element
 {
     ase::Pipeline pipeline;
     bool opaque;
+    std::optional<ase::Texture> texture;
     Vertices vertices;
     pmr::vector<uint32_t> indices;
 };
@@ -81,11 +83,22 @@ Vertices generateVertices(pmr::memory_resource* memory,
 
     Matrix2f rs = t.getRsMatrix();
 
-    auto toVertex = [z, &t, &c, &rs](Vector2f const& v)
+    auto const& image = mesh.getBrush().getImage();
+    Rect const& imageRect = mesh.getImageRect();
+    bool const bottomFirst = image
+        && image->getRowOrder() == Image::RowOrder::BottomFirst;
+    float const width = std::max(imageRect.getWidth(), 1e-6f);
+    float const height = std::max(imageRect.getHeight(), 1e-6f);
+
+    auto toVertex = [&](Vector2f const& v)
     {
         Vector2f p = t.getTranslation() + rs * Vector2f(v[0], v[1]);
 
-        return Vertex{{c[0], c[1], c[2], c[3], p[0], p[1], z}};
+        float u = (v[0] - imageRect.getLeft()) / width;
+        float up = (v[1] - imageRect.getBottom()) / height;
+        float tv = bottomFirst ? up : 1.0f - up;
+
+        return Vertex{{c[0], c[1], c[2], c[3], p[0], p[1], z, u, tv}};
     };
 
     Vertices result(memory);
@@ -111,9 +124,10 @@ SoftMesh generateMeshForRegion(pmr::memory_resource* memory,
     else
         bufs = region.triangulate(memory);
 
-    Color color = premultiply(brush.getColor());
+    Rect imageRect = brush.getImage() ? region.getBoundingBox() : Rect();
 
-    return SoftMesh(std::move(bufs.first), std::move(bufs.second), brush);
+    return SoftMesh(std::move(bufs.first), std::move(bufs.second), brush,
+            imageRect);
 }
 
 SoftMesh generateMeshForBrush(pmr::memory_resource* memory,
@@ -313,6 +327,7 @@ void renderElements(ase::CommandBuffer& commandBuffer,
     std::vector<uint32_t> resultIndices;
 
     ase::Pipeline const* batchPipeline = nullptr;
+    std::optional<ase::Texture> const* batchTexture = nullptr;
 
     size_t vertexCount = 0u;
     size_t indexCount = 0u;
@@ -325,7 +340,8 @@ void renderElements(ase::CommandBuffer& commandBuffer,
     resultVertices.reserve(vertexCount);
     resultIndices.reserve(indexCount);
 
-    auto pushElements = [&](ase::Pipeline const& pipeline)
+    auto pushElements = [&](ase::Pipeline const& pipeline,
+            std::optional<ase::Texture> const& texture)
     {
         float const z = resultVertices[0][6];
 
@@ -344,8 +360,13 @@ void renderElements(ase::CommandBuffer& commandBuffer,
                 ase::Usage::StreamDraw
                 );
 
-        commandBuffer.push(framebuffer, pipeline, painter.getUniformSet(),
-                std::move(vb), std::move(ib), {}, z);
+        std::vector<ase::Texture> textures;
+        if (texture)
+            textures.push_back(*texture);
+
+        commandBuffer.push(framebuffer, pipeline,
+                painter.getUniformSet(), std::move(vb), std::move(ib),
+                std::move(textures), z);
 
         resultVertices.clear();
         resultIndices.clear();
@@ -354,13 +375,17 @@ void renderElements(ase::CommandBuffer& commandBuffer,
     for (auto const& element : elements)
     {
         bool const batchChanged = batchPipeline
-            && *batchPipeline != element.pipeline;
+            && (*batchPipeline != element.pipeline
+                    || *batchTexture != element.texture);
 
         if (batchChanged && !resultVertices.empty() && !resultIndices.empty())
-            pushElements(*batchPipeline);
+            pushElements(*batchPipeline, *batchTexture);
 
         if (batchChanged || !batchPipeline)
+        {
             batchPipeline = &element.pipeline;
+            batchTexture = &element.texture;
+        }
 
         auto indexOffset = static_cast<unsigned int>(resultVertices.size());
 
@@ -372,7 +397,7 @@ void renderElements(ase::CommandBuffer& commandBuffer,
     }
 
     if (batchPipeline && !resultVertices.empty() && !resultIndices.empty())
-        pushElements(*batchPipeline);
+        pushElements(*batchPipeline, *batchTexture);
 }
 
 pmr::vector<Element> generateElements(pmr::memory_resource* memory,
@@ -387,9 +412,13 @@ pmr::vector<Element> generateElements(pmr::memory_resource* memory,
     uint32_t i = 1;
     for (auto const& mesh : meshes)
     {
+        auto const& image = mesh.getBrush().getImage();
+
         elements.push_back(Element{
                     painter.getPipeline(mesh.getBrush()),
                     painter.isOpaque(mesh.getBrush()),
+                    image ? std::make_optional(image->getTexture())
+                        : std::nullopt,
                     generateVertices(memory, mesh, 1.0f - (float)i * step),
                     mesh.getIndices()
                     });
