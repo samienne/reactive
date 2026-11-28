@@ -1,3 +1,4 @@
+#include "remote/dispatcher.h"
 #include "remote/tcptransport.h"
 #include "scriptedtransport.h"
 
@@ -23,6 +24,9 @@
 
 #include <ase/platform.h>
 #include <ase/dummyplatform.h>
+#include <ase/dummyrendercontext.h>
+#include <ase/rendercontext.h>
+#include <ase/window.h>
 #include <avg/color.h>
 
 #include <btl/uniqueid.h>
@@ -36,11 +40,15 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #   include <process.h>
@@ -1223,4 +1231,461 @@ TEST(session, shutdownGivesUpOnAClientThatStopsReading)
     EXPECT_GE(std::chrono::steady_clock::now() - started,
             std::chrono::milliseconds(1500));
     EXPECT_TRUE(transport.wire.empty());
+}
+
+// --- Stepping a platform whose window is out of in-flight frames -----------
+
+namespace
+{
+    // Forwards to the driver's transport, reporting how many requests the
+    // driver reads, each frame it queues at the moment it queues it, and when
+    // it finds the input ended.
+    class RecordingTransport : public Transport
+    {
+    public:
+        RecordingTransport(Transport& inner,
+                std::function<void(size_t)> onReceived,
+                std::function<void(std::string const&)> onEnqueue,
+                std::function<void()> onDisconnected) :
+            inner_(inner),
+            onReceived_(std::move(onReceived)),
+            onEnqueue_(std::move(onEnqueue)),
+            onDisconnected_(std::move(onDisconnected))
+        {
+        }
+
+        void send(std::string const& frame) override { inner_.send(frame); }
+        std::optional<std::string> receive() override
+        {
+            return inner_.receive();
+        }
+        void close() override { inner_.close(); }
+        btl::NativeHandle nativeHandle() override
+        {
+            return inner_.nativeHandle();
+        }
+        std::vector<std::string> receiveReady() override
+        {
+            auto frames = inner_.receiveReady();
+            onReceived_(frames.size());
+            return frames;
+        }
+        bool disconnected() const override
+        {
+            bool ended = inner_.disconnected();
+            if (ended)
+                onDisconnected_();
+            return ended;
+        }
+        void enqueue(std::string const& frame) override
+        {
+            onEnqueue_(frame);
+            inner_.enqueue(frame);
+        }
+        bool flushReady() override { return inner_.flushReady(); }
+        btl::NativeHandle writableHandle() override
+        {
+            return inner_.writableHandle();
+        }
+
+    private:
+        Transport& inner_;
+        std::function<void(size_t)> onReceived_;
+        std::function<void(std::string const&)> onEnqueue_;
+        std::function<void()> onDisconnected_;
+    };
+
+    constexpr std::chrono::milliseconds kLongSlotTimeout{ 30000 };
+    constexpr std::chrono::milliseconds kShortSlotTimeout{ 50 };
+
+    enum class Fences { Held, Signaled };
+
+    // Serve the driver over a paused dummy platform with one window that is
+    // due every frame. Its fences are held unless asked otherwise, so the
+    // window runs out of in-flight frames after two steps and a step then
+    // waits on the loop thread for a slot, until the test thread releases
+    // the fences.
+    struct SteppedPlatformFixture
+    {
+        struct QueuedReply
+        {
+            int id;
+            int renderedBefore;
+        };
+
+        std::unique_ptr<TransportListener> listener;
+        std::unique_ptr<Transport> client;
+        std::thread serverThread;
+        int nextId = 1;
+
+        btl::RunLoop loop;
+
+        // Loop thread only.
+        std::optional<RemoteDriver> driver;
+
+        std::mutex mutex;
+        std::condition_variable changed;
+        ase::DummyRenderContext* context = nullptr;
+        std::function<void(int)> onAppFrame;
+        int appFrames = 0;
+        int rendered = 0;
+        std::vector<QueuedReply> replies;
+
+        explicit SteppedPlatformFixture(std::string const& name,
+                std::chrono::milliseconds slotTimeout = kLongSlotTimeout,
+                Fences fences = Fences::Held)
+        {
+            auto endpoint = uniqueEndpoint(name);
+            listener = listen(endpoint);
+            start(endpoint, slotTimeout, fences);
+        }
+
+        struct Tcp {};
+
+        explicit SteppedPlatformFixture(Tcp)
+        {
+            auto tcp = tcpListen(*parseTcpEndpoint("127.0.0.1:0"));
+            auto endpoint = "127.0.0.1:" + std::to_string(tcp->port());
+            listener = std::move(tcp);
+            start(endpoint, kLongSlotTimeout, Fences::Held);
+        }
+
+        void start(std::string const& endpoint,
+                std::chrono::milliseconds slotTimeout, Fences fences)
+        {
+            serverThread = std::thread([this, slotTimeout, fences]
+                {
+                    auto server = listener->accept();
+
+                    ase::Platform platform = ase::makeDummyPlatform(loop);
+                    platform.getImpl<ase::DummyPlatform>()
+                        .setStepSlotTimeout(slotTimeout);
+
+                    ase::RenderContext renderContext
+                        = platform.makeRenderContext();
+                    auto& dummyContext = renderContext
+                        .getImpl<ase::DummyRenderContext>();
+                    if (fences == Fences::Held)
+                        dummyContext.holdFences();
+                    {
+                        std::lock_guard<std::mutex> lock(mutex);
+                        context = &dummyContext;
+                    }
+
+                    ase::Window serverWindow = platform.makeWindow(
+                            renderContext, ase::Vector2i(64, 64), false);
+                    serverWindow.setFrameCallback([this](ase::Frame const&)
+                        {
+                            count(rendered);
+                            return std::make_optional(
+                                    std::chrono::microseconds(0));
+                        });
+
+                    RecordingTransport transport(*server,
+                            [](size_t) {},
+                            [this](std::string const& frame)
+                            {
+                                record(frame);
+                            },
+                            [] {});
+
+                    RemoteApp app;
+                    app.step = [](std::chrono::microseconds) { return true; };
+                    app.sync = [] {};
+                    app.liveWindows = [] { return RemoteWindows(); };
+
+                    driver.emplace(loop, transport, std::move(app),
+                            platform.pause());
+
+                    platform.run([this](ase::Frame const&)
+                        {
+                            int frames = count(appFrames);
+
+                            std::function<void(int)> hook;
+                            {
+                                std::lock_guard<std::mutex> lock(mutex);
+                                hook = onAppFrame;
+                            }
+                            if (hook)
+                                hook(frames);
+
+                            return true;
+                        });
+
+                    driver.reset();
+                    {
+                        std::lock_guard<std::mutex> lock(mutex);
+                        context = nullptr;
+                    }
+                    dummyContext.releaseFences();
+                });
+
+            client = connect(endpoint);
+        }
+
+        ~SteppedPlatformFixture()
+        {
+            client.reset();
+            if (serverThread.joinable())
+                serverThread.join();
+        }
+
+        json call(std::string const& method, json params = json::object())
+        {
+            return rpc(*client, nextId++, method, std::move(params));
+        }
+
+        int send(std::string const& method, json params = json::object())
+        {
+            int id = nextId++;
+            sendRequest(*client, id, method, std::move(params));
+            return id;
+        }
+
+        void waitForAppFrames(int frames)
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            changed.wait(lock, [&] { return appFrames >= frames; });
+        }
+
+        // Callable while the loop thread waits in a step.
+        void releaseFences()
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (context)
+                context->releaseFences();
+        }
+
+        void setOnAppFrame(std::function<void(int)> hook)
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            onAppFrame = std::move(hook);
+        }
+
+        int renderedCount()
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            return rendered;
+        }
+
+        std::vector<QueuedReply> queuedReplies()
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            return replies;
+        }
+
+    private:
+        int count(int& counter)
+        {
+            int value = 0;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                value = ++counter;
+            }
+            changed.notify_all();
+            return value;
+        }
+
+        void record(std::string const& frame)
+        {
+            json message = json::parse(frame, nullptr, false);
+            auto id = message.find("id");
+            if (id == message.end() || !id->is_number())
+                return;
+
+            std::lock_guard<std::mutex> lock(mutex);
+            replies.push_back({ id->get<int>(), rendered });
+        }
+    };
+} // namespace
+
+TEST(session, stepWaitsForAFrameSlotBeforeItReplies)
+{
+    SteppedPlatformFixture s("stepwaits");
+
+    EXPECT_EQ(1u, s.call("app.step").at("result").at("frame").get<uint64_t>());
+    EXPECT_EQ(2u, s.call("app.step").at("result").at("frame").get<uint64_t>());
+    ASSERT_EQ(2, s.renderedCount());
+
+    // Out of in-flight frames, so this step waits for a fence.
+    int stepId = s.send("app.step");
+    int pauseId = s.send("app.pause");
+
+    // The step has begun before the slot frees.
+    s.waitForAppFrames(3);
+    s.releaseFences();
+
+    auto step = awaitResponse(*s.client, stepId);
+    auto pause = awaitResponse(*s.client, pauseId);
+    EXPECT_EQ(3u, step.at("result").at("frame").get<uint64_t>());
+    EXPECT_EQ(3u, pause.at("result").at("frame").get<uint64_t>());
+
+    // The step answered once its window had rendered, and the request behind
+    // it after that.
+    auto replies = s.queuedReplies();
+    ASSERT_EQ(4u, replies.size());
+    EXPECT_EQ(stepId, replies[2].id);
+    EXPECT_EQ(3, replies[2].renderedBefore);
+    EXPECT_EQ(pauseId, replies[3].id);
+    EXPECT_EQ(3, replies[3].renderedBefore);
+}
+
+TEST(session, multiFrameStepRendersEveryFrame)
+{
+    SteppedPlatformFixture s("stepeach", kLongSlotTimeout, Fences::Signaled);
+
+    int stepId = s.send("app.step", { { "count", 5 } });
+    int pauseId = s.send("app.pause");
+
+    auto step = awaitResponse(*s.client, stepId);
+    auto pause = awaitResponse(*s.client, pauseId);
+    EXPECT_EQ(5u, step.at("result").at("frame").get<uint64_t>());
+    EXPECT_EQ(5u, pause.at("result").at("frame").get<uint64_t>());
+    EXPECT_EQ(5, s.renderedCount());
+
+    auto replies = s.queuedReplies();
+    ASSERT_EQ(2u, replies.size());
+    EXPECT_EQ(stepId, replies[0].id);
+    EXPECT_EQ(pauseId, replies[1].id);
+}
+
+TEST(session, multiFrameStepWaitsForEachFrameSlot)
+{
+    SteppedPlatformFixture s("stepeachwaits");
+
+    s.call("app.step", { { "count", 2 } });
+    ASSERT_EQ(2, s.renderedCount());
+
+    int stepId = s.send("app.step", { { "count", 3 } });
+
+    s.waitForAppFrames(3);
+    s.releaseFences();
+
+    auto step = awaitResponse(*s.client, stepId);
+    EXPECT_EQ(5u, step.at("result").at("frame").get<uint64_t>());
+    EXPECT_EQ(5, s.renderedCount());
+}
+
+TEST(session, stepFailsWhenItsFrameSlotDoesNotFree)
+{
+    SteppedPlatformFixture s("stepslottimeout", kShortSlotTimeout);
+
+    s.call("app.step", { { "count", 2 } });
+
+    int stepId = s.send("app.step");
+    int pauseId = s.send("app.pause");
+
+    auto step = awaitResponse(*s.client, stepId);
+    auto pause = awaitResponse(*s.client, pauseId);
+    EXPECT_EQ(kInternalError, step.at("error").at("code").get<int>());
+    EXPECT_EQ(3u, pause.at("result").at("frame").get<uint64_t>());
+    EXPECT_EQ(2, s.renderedCount());
+
+    // The window stays due, so the next step renders it.
+    s.releaseFences();
+    EXPECT_EQ(4u, s.call("app.step").at("result").at("frame")
+            .get<uint64_t>());
+    EXPECT_EQ(3, s.renderedCount());
+}
+
+TEST(session, multiFrameStepFailsAtTheFrameWhoseSlotDoesNotFree)
+{
+    SteppedPlatformFixture s("stepeachtimeout", kShortSlotTimeout);
+
+    int stepId = s.send("app.step", { { "count", 4 } });
+    int pauseId = s.send("app.pause");
+
+    auto step = awaitResponse(*s.client, stepId);
+    auto pause = awaitResponse(*s.client, pauseId);
+    EXPECT_EQ(kInternalError, step.at("error").at("code").get<int>());
+    EXPECT_EQ(3u, pause.at("result").at("frame").get<uint64_t>());
+    EXPECT_EQ(2, s.renderedCount());
+}
+
+TEST(session, disconnectWhileAStepWaitsEndsTheSession)
+{
+    SteppedPlatformFixture s("stepdisconnect", kShortSlotTimeout);
+
+    s.call("app.step", { { "count", 2 } });
+
+    s.send("app.step");
+    s.waitForAppFrames(3);
+
+    s.client.reset();
+    s.serverThread.join();
+
+    EXPECT_EQ(2, s.renderedCount());
+}
+
+TEST(session, halfClosedClientStillGetsAMultiFrameStepReply)
+{
+    SteppedPlatformFixture s(SteppedPlatformFixture::Tcp{});
+
+    s.call("app.step", { { "count", 2 } });
+
+    int stepId = s.send("app.step", { { "count", 2 } });
+    int pauseId = s.send("app.pause");
+    testkit::shutdownSending(*s.client);
+
+    s.waitForAppFrames(3);
+    s.releaseFences();
+
+    auto step = awaitResponse(*s.client, stepId);
+    auto pause = awaitResponse(*s.client, pauseId);
+    ASSERT_TRUE(step.is_object());
+    ASSERT_TRUE(pause.is_object());
+    EXPECT_EQ(4u, step.at("result").at("frame").get<uint64_t>());
+    EXPECT_EQ(4u, pause.at("result").at("frame").get<uint64_t>());
+
+    EXPECT_FALSE(s.client->receive());
+    s.serverThread.join();
+}
+
+TEST(session, multiFrameStepContinuedAfterTheDriverIsGoneDoesNothing)
+{
+    SteppedPlatformFixture s("stepdriverdead", kLongSlotTimeout,
+            Fences::Signaled);
+
+    // The first frame queues the driver's teardown ahead of the step's
+    // next frame.
+    s.setOnAppFrame([&s](int frames)
+        {
+            if (frames != 1)
+                return;
+
+            s.loop.post([&s](btl::RunLoop::Controller& controller)
+                {
+                    s.driver.reset();
+                    controller.post([](btl::RunLoop::Controller& last)
+                        {
+                            last.stop();
+                        });
+                });
+        });
+
+    int stepId = s.send("app.step", { { "count", 3 } });
+
+    s.serverThread.join();
+
+    EXPECT_EQ(1, s.renderedCount());
+    for (auto const& reply : s.queuedReplies())
+        EXPECT_NE(stepId, reply.id);
+}
+
+TEST(session, shutdownBehindAStuckStepGoesAheadOnceItFails)
+{
+    SteppedPlatformFixture s("stephung", kShortSlotTimeout);
+
+    s.call("app.step", { { "count", 2 } });
+
+    int stepId = s.send("app.step");
+    int shutdownId = s.send("app.shutdown");
+
+    auto step = awaitResponse(*s.client, stepId);
+    auto shutdown = awaitResponse(*s.client, shutdownId);
+    EXPECT_EQ(kInternalError, step.at("error").at("code").get<int>());
+    EXPECT_TRUE(shutdown.at("result").is_object());
+
+    s.serverThread.join();
+    EXPECT_EQ(2, s.renderedCount());
 }

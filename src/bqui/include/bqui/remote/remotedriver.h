@@ -107,6 +107,10 @@ namespace bqui::remote
      *   for headless inspection and automated testing.
      * - Observer (no token): the app free-runs and the client only introspects
      *   and injects between frames. Live, not deterministic.
+     *
+     * A client-driven `app.step` answers once its frames have rendered, and
+     * fails when a window's frame slot does not free in time. A multi-frame
+     * step advances one frame per loop callback.
      */
     class BQUI_EXPORT RemoteDriver
     {

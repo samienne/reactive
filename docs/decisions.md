@@ -183,6 +183,15 @@ loop stays live for other windows and I/O. It matches the design's own "a tick
 never blocks" intent, and is the shape a future readback/double-buffer path wants
 (`acquire` waiting on the consumer's fence).
 
+A paused step is the exception: `PauseToken::step` waits, bounded (2 s), for a
+due window's free slot and then renders it, and throws if the slot does not free
+in time. The other due windows render that frame regardless, and the stuck one
+renders on a later step, so after a timeout windows can be a frame apart. A step
+is caller-clocked, and its caller asked for exactly that frame; skipping it
+silently broke the promise, and handing the retry back to the caller grew the
+platform interface by a polling protocol. The wait lasts at most the GPU's time
+to finish one frame in flight, and only the stepping caller pays it.
+
 ## Frame cadence is per-window, not a platform property
 
 The frame *rate* is a property of each window. A window's frame callback returns
@@ -246,6 +255,30 @@ parallel `runSession` loop over a wrapped platform. Folding remote onto the same
 `pause`/`step` primitive that every test and the dummy backend already use is what
 keeps the frame path identical local and remote — no `RemoteWindowImpl`, no
 decorator, no second driving path.
+
+## Remote requests take effect in order; their replies may overtake
+
+A remote method handler may answer later than it returns (a `Responder` it
+keeps). Requests are still dispatched in arrival order, and a handler whose
+effect on the app is unfinished holds a dispatch gate that queues the requests
+behind it, so what a client did happens in the order it asked. Replies are not
+held to that order: one that is slow to produce is overtaken, and the `id`
+correlates. A multi-frame `app.step` is the first deferred method: it renders
+one frame per loop callback, so events and writes go on between its frames, and
+holds the gate until the last. Each frame waits for its windows' frame slots
+inside its own platform `PauseToken::step`, so a stuck GPU fails the `app.step`
+at that one frame's bound rather than holding the later requests, `app.shutdown`
+among them. A client that half-closes still gets the pending step's reply and
+those behind it.
+
+**Why:** strictly serial replies would be simpler for a naive client, but would
+make everything wait behind one slow answer (a screenshot's readback and
+encode). Ordering the effects is what a client's script relies on (inject,
+step, observe); the order of replies carries no meaning that the ids do not.
+The bound is per platform step, one frame, rather than on the whole `app.step`,
+so a long multi-frame step on a slow GPU still completes; a one-shot script that
+sends its requests and half-closes is the common client, so ending its input
+must not end the answers it is owed.
 
 ## `present` returns `PresentStatus`, not `void`
 

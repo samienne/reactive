@@ -163,6 +163,30 @@ result. A deferred one moves the responder out, returns `pending`, and calls
   an unanswered responder while the session lives sends an internal error, so
   a lost handler cannot hang a client. A request without an `id` is never
   answered, deferred or not.
+- **A responder is resolved inside a driver callback.** The driver has a
+  `Controller` only there, and `safeSend` needs it to register the flush; a
+  multi-frame `app.step` continues through posted tasks, which are driver
+  callbacks.
+
+**`app.step` renders each frame before it answers.** `PauseToken::step` waits
+for a due window's free in-flight slot itself, so a stepped frame is rendered
+when it returns. A one-frame step answers from its handler. A longer one
+renders its first frame there, then each further frame in a posted task that
+checks the driver is still alive, holding the gate until the last, so events
+and writes go on between frames but no other request runs inside the step.
+When a slot does not free within the platform's bound, the step throws and
+answers with an internal error, and the gate is released so the requests
+behind it (`app.pause`, `app.shutdown`) go ahead; the window stays due for the
+next step. A running driver that hits the bound pauses. The session tests make
+a step wait with `DummyRenderContext::holdFences`, free the slot from the test
+thread with `releaseFences`, and shorten the bound with
+`PlatformBase::setStepSlotTimeout`.
+
+- **A half-close does not lose a pending step.** When input ends while a
+  multi-frame step is pending, the session stays up: the step and the requests
+  already queued behind it are answered once its frames are done, and the
+  session ends then. Replies already queued still reach a half-closed client
+  either way.
 
 The impls are released by a scope guard in `run`, not at the end of it. They
 outlive the call — they are the app's — but the `ase::Platform` and
