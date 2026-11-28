@@ -72,9 +72,11 @@ FBO with nothing shown — but the impl treats it as an ordinary window: same
 `clearWindow`/`paintToWindow`/`presentWindow` path, driven by the same platform
 run loop (present is a no-op for an offscreen window). Each frame the loop
 **syncs** the
-impls to the collection with a plain O(n) set-diff: it reads `getWindows()`,
-drains `pendingMounts_` and mounts a `WindowBridge` for any window in the
-collection that has none, and tears down any impl whose window has left. A window
+impls to the collection with a plain O(n) set-diff: it drains
+`pendingMounts_` and only then reads `getWindows()`, so a window added from
+another thread in between is already in the list it reads. It mounts a
+`WindowBridge` for any window in the collection that has none, and tears down
+any impl whose window has left. A window
 that survives an edit keeps the impl it already had — it is never rebuilt. A
 pending widget whose window has since left (or is already mounted) is dropped; a
 re-add re-supplies one. `AnimationGuard` walks `windowBridges_`. The no-signal
