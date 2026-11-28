@@ -145,9 +145,7 @@ namespace btl
             if (&rhs == this)
                 return *this;
 
-            new (&value_) T(btl::clone(*rhs));
-
-            return *this;
+            return *this = CloneOnCopy(rhs);
         }
 
         CloneOnCopy& operator=(CloneOnCopy&& rhs) noexcept
@@ -155,7 +153,9 @@ namespace btl
             if (&rhs == this)
                 return *this;
 
-            new (&value_) T(std::move(*rhs));
+            // T may be a lambda, which is not assignable.
+            value_.~T();
+            new (&value_) T(std::move(rhs.value_));
 
             return *this;
         }
