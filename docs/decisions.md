@@ -5,7 +5,8 @@ entries against `3ba9415` (2026-09-28); the pixel readback entry against
 `5a26b28f` (2026-11-22); the fence and backpressure entries against
 `f1595378` (2026-11-22); the bulk remote results entry against `8342488d`
 (2026-11-22); the paused-step exception to backpressure and the remote
-request order entry against `86faa0ab` (2026-11-28).*
+request order entry against `86faa0ab` (2026-11-28); the remote screenshot
+entry against `6626cf98` (2026-11-28).*
 
 Why non-obvious choices were made, so they are not re-litigated. Newest first.
 Each entry is intentionally short: the decision and its rationale.

@@ -2,7 +2,8 @@
 
 *Last verified against `55f2e55` (2026-08-15), for the headless offscreen
 rework; the remote transport and blob notes against `8342488d` (2026-11-22);
-the step notes against `86faa0ab` (2026-11-28).*
+the step notes against `86faa0ab` (2026-11-28); the remote readback and
+screenshot paragraphs against `6626cf98` (2026-11-28).*
 
 Internals, entry points, and traps for the UI toolkit. Concepts and usage are in
 `readme.md`; project-wide conventions are in the top-level `docs/`. This file is
