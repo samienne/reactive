@@ -78,10 +78,13 @@ another thread in between is already in the list it reads. It mounts a
 `WindowBridge` for any window in the collection that has none, and tears down
 any impl whose window has left. A window
 that survives an edit keeps the impl it already had — it is never rebuilt. A
-pending widget whose window has since left (or is already mounted) is dropped; a
-re-add re-supplies one. `AnimationGuard` walks `windowBridges_`. The no-signal
-`run()` overload derives its `running` signal from `getWindowsSignal` and stops
-when the collection is empty.
+pending widget whose window has since left is dropped; a re-add re-supplies one.
+Because `addWindow` rejects an open window, a pending mount for a window that
+has an impl means it was closed and re-added between syncs: the old impl departs
+and the window remounts with the pending widget. When one window has several
+pending mounts, the last one wins. `AnimationGuard` walks `windowBridges_`. The
+no-signal `run()` overload derives its `running` signal from `getWindowsSignal`
+and stops when the collection is empty.
 
 The sync replaced an earlier signal-driven design (see `docs/decisions.md`): the
 window set used to be an `ArraySignal<Window>` mapped to one glue per identity

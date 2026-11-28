@@ -409,6 +409,151 @@ TEST(App, reAddAfterRemoveRemountsWithFreshWidget)
     EXPECT_TRUE(app.getWindows().empty());
 }
 
+// Closing a mounted window and adding it again before the next sync replaces
+// its impl: the old widget is torn down and the new one is mounted.
+TEST(App, closeAndReAddBetweenSyncsMountsTheNewWidget)
+{
+    btl::RunLoop loop;
+
+    App app;
+    app.platform(ase::makeDummyPlatform(loop));
+
+    std::weak_ptr<int> first;
+    std::weak_ptr<int> second;
+
+    Window w = window(bq::signal::constant<std::string>("readd"));
+
+    {
+        Probe held = std::make_shared<int>(0);
+        first = held;
+        app.addWindow(w, probeWidget(held));
+    }
+
+    int frames = 0;
+    bool firstGone = false;
+    bool secondAlive = false;
+
+    auto step = bq::signal::makeInput(0);
+
+    auto running = step.signal.map(
+            [&](int i) -> bool
+            {
+                if (++frames > maxFrames)
+                    return false;
+
+                switch (i)
+                {
+                case 0:
+                    break;
+
+                case 1:
+                    w.close();
+                    {
+                        Probe held = std::make_shared<int>(0);
+                        second = held;
+                        app.addWindow(w, probeWidget(held));
+                    }
+                    break;
+
+                case 2:
+                    firstGone = first.expired();
+                    secondAlive = !second.expired();
+                    break;
+
+                case 3:
+                    w.close();
+                    break;
+
+                default:
+                    return false;
+                }
+
+                step.handle.set(i + 1);
+
+                return true;
+            });
+
+    app.run(running);
+
+    EXPECT_LT(frames, maxFrames);
+    EXPECT_TRUE(firstGone);
+    EXPECT_TRUE(secondAlive);
+    EXPECT_TRUE(second.expired());
+    EXPECT_TRUE(app.getWindows().empty());
+}
+
+// A window added, closed and added again before it was ever synced mounts the
+// widget of the last add; the earlier one is never mounted.
+TEST(App, addCloseAndReAddBeforeAnySyncMountsTheLastWidget)
+{
+    btl::RunLoop loop;
+
+    App app;
+    app.platform(ase::makeDummyPlatform(loop));
+
+    std::weak_ptr<int> first;
+    std::weak_ptr<int> second;
+
+    Window w = window(bq::signal::constant<std::string>("readd"));
+
+    {
+        Probe held = std::make_shared<int>(0);
+        first = held;
+        app.addWindow(w, probeWidget(held));
+    }
+
+    w.close();
+
+    {
+        Probe held = std::make_shared<int>(0);
+        second = held;
+        app.addWindow(w, probeWidget(held));
+    }
+
+    int frames = 0;
+    bool firstGone = false;
+    bool secondAlive = false;
+
+    auto step = bq::signal::makeInput(0);
+
+    auto running = step.signal.map(
+            [&](int i) -> bool
+            {
+                if (++frames > maxFrames)
+                    return false;
+
+                switch (i)
+                {
+                case 0:
+                    break;
+
+                case 1:
+                    firstGone = first.expired();
+                    secondAlive = !second.expired();
+                    break;
+
+                case 2:
+                    w.close();
+                    break;
+
+                default:
+                    return false;
+                }
+
+                step.handle.set(i + 1);
+
+                return true;
+            });
+
+    app.run(running);
+
+    EXPECT_LT(frames, maxFrames);
+    EXPECT_TRUE(firstGone);
+    EXPECT_TRUE(secondAlive);
+    EXPECT_TRUE(second.expired());
+    EXPECT_TRUE(app.getWindows().empty());
+}
+
 // A window that survives an edit keeps the impl it already had — its title is
 // not read twice — and a window that is removed is torn down there and then,
 // while the survivor lives on.
