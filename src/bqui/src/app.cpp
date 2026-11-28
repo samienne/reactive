@@ -46,6 +46,7 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <iterator>
 #include <mutex>
 #include <stdexcept>
 #include <unordered_map>
@@ -384,34 +385,39 @@ int App::runUntil(bq::signal::AnySignal<bool> running)
 
         std::vector<btl::shared<WindowBridge>> departing;
 
+        auto isPending = [&](auto begin, btl::UniqueId id)
+        {
+            return std::any_of(begin, pending.end(),
+                    [&](std::pair<Window, widget::AnyWidget> const& mount)
+                    {
+                        return mount.first.getId() == id;
+                    });
+        };
+
+        // addWindow rejects an open window, so a pending mount for a mounted
+        // id means the window was closed and re-added: its old impl departs.
         for (auto& impl : d()->windowBridges_)
         {
             bool present = std::any_of(windows.begin(), windows.end(),
                     [&](Window const& w) { return w.getId() == impl->getId(); });
 
-            if (present)
+            if (present && !isPending(pending.begin(), impl->getId()))
                 next.push_back(std::move(impl));
             else
                 departing.push_back(std::move(impl));
         }
 
-        for (auto& mount : pending)
+        for (auto mount = pending.begin(); mount != pending.end(); ++mount)
         {
-            btl::UniqueId id = mount.first.getId();
+            btl::UniqueId id = mount->first.getId();
 
             bool present = std::any_of(windows.begin(), windows.end(),
                     [&](Window const& w) { return w.getId() == id; });
 
-            bool mounted = std::any_of(next.begin(), next.end(),
-                    [&](btl::shared<WindowBridge> const& impl)
-                    {
-                        return impl->getId() == id;
-                    });
-
-            if (present && !mounted)
+            if (present && !isPending(std::next(mount), id))
             {
                 next.push_back(std::make_shared<WindowBridge>(platform, context,
-                            std::move(mount.first), std::move(mount.second),
+                            std::move(mount->first), std::move(mount->second),
                             headless));
             }
         }
