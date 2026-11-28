@@ -3,7 +3,8 @@
 *Last verified against `a662f42` (2026-08-22); the pixel readback note against
 `5a26b28f` (2026-11-22); the fence and backpressure notes against `f1595378`
 (2026-11-22); the GL state cache note against `16185fb9` (2026-11-28); the
-OpenGL version note against `2a1b2956` (2026-11-28).*
+OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
+pause note against `b2a9a4aa` (2026-11-28).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -84,14 +85,22 @@ are in the top-level `docs/`.
   `nextFrameTime`, so a scheduled update arrives on time. The wait counts in
   full even when a wake ends it early. Time past the cap, such as a stall, is
   dropped; a stall that follows a wake which cut the wait short, but ends before
-  the wait's original end, is within the cap and counts in full. A pause ends
-  the scheduled wait where the pause starts, so the wait before the pause counts
-  and the pause does not. Manual driving is a `Platform::pause()` RAII token
-  (`PauseToken`) whose `step(dt)` produces one frame off the same
-  callback/render path an auto tick takes; "paused" suspends auto-cadence frame
-  *production*, not the loop (events/IO keep pumping), and dropping the token
-  resumes the cadence. `step` lives only on the token, so a free-running loop
-  cannot be stepped by construction.
+  the wait's original end, is within the cap and counts in full. Manual driving
+  is a `Platform::pause()` RAII token (`PauseToken`) whose `step(dt)` produces
+  one frame; "paused" suspends auto-cadence frame *production*, not the loop
+  (events/IO keep pumping), and dropping the token resumes the cadence. `step`
+  lives only on the token, so a free-running loop cannot be stepped by
+  construction. There is one frame body (`produceFrame` in `run`: advance the
+  frame time, call the frame callback, render the dirty windows unless it asked
+  to stop) and one frame timeline: a tick and a step both add their `dt` to the
+  same frame time, so `Frame::time` never goes backwards across run, pause,
+  step and resume, and each frame's time is the previous one plus its `dt`.
+  Only the source of `dt` and the cadence differ. The paused interval is never
+  frame time: a resume shifts the tick's wall-clock origin (`lastFrame_`) and
+  any scheduled wait past it, so the unpaused time before the pause still
+  counts and the pause does not. A step replaces that owed time -- it restarts
+  the origin at the step -- so the first tick after a stepped pause counts only
+  from the resume.
 - **`PlatformImpl` is a pure interface; `PlatformBase` holds the shared guts.**
   Mirroring the `WindowImpl`/`WindowBase` split below: `PlatformImpl`
   (`include/ase/platformimpl.h`) is only the public platform virtuals the
