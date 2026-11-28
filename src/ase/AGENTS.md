@@ -2,7 +2,7 @@
 
 *Last verified against `a662f42` (2026-08-22); the pixel readback note against
 `5a26b28f` (2026-11-22); the fence and backpressure notes against `f1595378`
-(2026-11-22).*
+(2026-11-22); the GL state cache note against `16185fb9` (2026-11-28).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -225,6 +225,13 @@ are in the top-level `docs/`.
   so `GlBaseFramebuffer::canReadback` is false for the GLX/WGL window
   framebuffers and GL fails their readback with `Unsupported`. The real-GL
   check is the manual `bquiheadlesstest`.
+- **`GlRenderState` caches GL state per context.** It skips a bind, program,
+  buffer or blend call when its cache says that state is already set, so any
+  GL call on that context made outside it (a texture `allocate` or upload, a
+  buffer `setData`) must update or invalidate the matching cache, or a later
+  draw silently uses the wrong object. Upload commands reset the cache they
+  touch, and an offscreen `GlFramebuffer::makeCurrent` that allocates its
+  targets drops the texture cache.
 - **Framebuffer objects.** A backend builds its framebuffer objects from an
   `AttachmentFramebuffer` snapshot, cached in `FramebufferObjectCache`; a
   generation change means rebuild, and `sweep` runs on the thread that owns the
