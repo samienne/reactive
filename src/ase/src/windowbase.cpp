@@ -7,8 +7,14 @@
 
 #include <tracy/Tracy.hpp>
 
+#include <btl/future/future.h>
+
 #include <algorithm>
+#include <condition_variable>
 #include <cstddef>
+#include <memory>
+#include <mutex>
+#include <vector>
 
 namespace ase
 {
@@ -48,6 +54,37 @@ bool WindowBase::canAcquire() const
             [](Fence const& fence) { return !fence.isSignaled(); });
 
     return static_cast<std::size_t>(pending) < kFrameBudget;
+}
+
+bool WindowBase::waitForSlot(std::chrono::steady_clock::time_point deadline)
+{
+    ZoneScopedN("waitForSlot");
+
+    struct Freed
+    {
+        std::mutex mutex;
+        std::condition_variable changed;
+    };
+
+    auto freed = std::make_shared<Freed>();
+
+    std::vector<btl::future::Future<>> waits;
+    for (auto& fence : inFlight_)
+    {
+        waits.push_back(fence.whenSignaled().then([freed]
+            {
+                // Taking the lock orders the signal against the waiter's
+                // predicate check, so the notify cannot fall between them.
+                {
+                    std::lock_guard<std::mutex> lock(freed->mutex);
+                }
+                freed->changed.notify_all();
+            }));
+    }
+
+    std::unique_lock<std::mutex> lock(freed->mutex);
+    return freed->changed.wait_until(lock, deadline,
+            [this] { return canAcquire(); });
 }
 
 void WindowBase::submitFrameFence()

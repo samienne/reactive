@@ -102,6 +102,12 @@ namespace ase
         bool canAcquire() const;
 
         /**
+         * @brief Block until this window has a spare in-flight slot or
+         * `deadline` passes; reports whether it has one.
+         */
+        bool waitForSlot(std::chrono::steady_clock::time_point deadline);
+
+        /**
          * @brief Submit this frame's fence on the window's own queue, behind
          * its draws and present, taking an in-flight slot until it signals.
          */

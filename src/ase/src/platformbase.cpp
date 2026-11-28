@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <stdexcept>
 
 namespace ase
 {
@@ -203,6 +204,19 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         scheduleTick(controller);
     };
 
+    // Both capture this function's locals, so they are cleared on every exit,
+    // including a callback exception that loop_.run() rethrows.
+    struct ClearLoopHooks
+    {
+        PlatformBase& platform;
+
+        ~ClearLoopHooks()
+        {
+            platform.scheduleTick_ = nullptr;
+            platform.stepFrame_ = nullptr;
+        }
+    } clearLoopHooks{ *this };
+
     scheduleTick_ = [&wakeTick](btl::RunLoop::Controller& c)
         {
             wakeTick(c);
@@ -216,7 +230,14 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         Frame frame { steppedTime, dt };
 
         bool keepRunning = frameCallback(frame);
-        renderDirtyWindows(frame);
+        bool rendered = renderDirtyWindows(frame,
+                std::chrono::steady_clock::now() + stepSlotTimeout_);
+
+        if (!rendered && keepRunning)
+        {
+            throw std::runtime_error(
+                    "A stepped window found no free frame slot in time");
+        }
 
         return keepRunning;
     };
@@ -241,34 +262,42 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         });
 
     loop_.run();
-
-    scheduleTick_ = nullptr;
-    stepFrame_ = nullptr;
 }
 
-void PlatformBase::renderDirtyWindows(Frame const& frame)
+bool PlatformBase::renderDirtyWindows(Frame const& frame,
+        std::optional<std::chrono::steady_clock::time_point> slotDeadline)
 {
     ZoneScopedN("renderDirtyWindows");
 
+    bool rendered = true;
     auto& renderWindows = getRenderWindows();
 
     for (auto& weakWindow : renderWindows)
     {
         if (auto window = weakWindow.lock())
         {
-            // Render a window that is due and has a free in-flight slot; a
-            // saturated one is skipped without blocking, and the fence recheck
-            // wakes the loop to retry it.
             auto due = window->nextFrameTime();
-            if (due && *due <= frame.time && window->canAcquire())
+            if (!due || *due > frame.time)
+                continue;
+
+            // Without a deadline a saturated window is skipped, and the
+            // fence recheck wakes the loop to retry it.
+            bool hasSlot = window->canAcquire()
+                || (slotDeadline && window->waitForSlot(*slotDeadline));
+
+            if (hasSlot)
             {
                 window->frame(frame);
                 window->submitFrameFence();
             }
+            else
+                rendered = false;
         }
     }
 
     FrameMark;
+
+    return rendered;
 }
 
 std::optional<std::chrono::microseconds>
@@ -341,6 +370,11 @@ void PlatformBase::resumeFrames()
 bool PlatformBase::stepFrame(std::chrono::microseconds dt)
 {
     return stepFrame_ ? stepFrame_(dt) : false;
+}
+
+void PlatformBase::setStepSlotTimeout(std::chrono::milliseconds timeout)
+{
+    stepSlotTimeout_ = timeout;
 }
 
 void PlatformBase::requestFrame()

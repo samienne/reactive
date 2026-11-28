@@ -47,6 +47,14 @@ namespace ase
         void requestFrame() override;
         btl::RunLoop& runLoop() override;
 
+        /**
+         * @brief How long a step waits in all for its due windows' free frame
+         * slots before it throws.
+         *
+         * Two seconds by default.
+         */
+        void setStepSlotTimeout(std::chrono::milliseconds timeout);
+
     protected:
         /** @brief Bind the platform to the run loop it drives frames on.
          *
@@ -107,7 +115,14 @@ namespace ase
         std::chrono::microseconds frameStep_{ 0 };
 
     private:
-        void renderDirtyWindows(Frame const& frame);
+        // Renders each due window that has a free in-flight slot, waiting until
+        // `slotDeadline` for one when given. Reports whether every due window
+        // rendered.
+        bool renderDirtyWindows(Frame const& frame,
+                std::optional<std::chrono::steady_clock::time_point>
+                    slotDeadline = std::nullopt);
+
+        std::chrono::milliseconds stepSlotTimeout_{ 2000 };
 
         // The earliest frame time a renderable window wants its next frame at,
         // or nullopt if none does; the loop schedules its next tick to this.
