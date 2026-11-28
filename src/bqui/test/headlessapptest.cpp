@@ -15,6 +15,7 @@
 #include <ase/platform.h>
 #include <ase/cursor.h>
 #include <ase/dummyplatform.h>
+#include <ase/dummyrendercontext.h>
 #include <ase/rendercontext.h>
 #include <ase/window.h>
 #include <ase/pointerbuttonevent.h>
@@ -32,6 +33,7 @@
 #include <functional>
 #include <future>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 
@@ -676,4 +678,37 @@ TEST(headlessApp, aWakeFiredAfterTheWindowIsGoneIsHarmless)
     app.run();
 
     EXPECT_EQ(1u, windowsAfterRemove);
+}
+
+TEST(headlessApp, aStepThatThrowsOutOfRunLeavesItsTokenInert)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    platform.getImpl<ase::DummyPlatform>().setStepSlotTimeout(
+            std::chrono::milliseconds(0));
+    auto context = platform.makeRenderContext();
+    auto& dummyContext = context.getImpl<ase::DummyRenderContext>();
+    dummyContext.holdFences();
+    auto window = platform.makeWindow(context, ase::Vector2i(64, 64), false);
+    window.setFrameCallback([](ase::Frame const&)
+            -> std::optional<std::chrono::microseconds>
+            {
+                return std::chrono::microseconds(0);
+            });
+
+    auto token = platform.pause();
+    loop.post([&](btl::RunLoop::Controller& controller)
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                token.step(kFrameStep);
+            }
+            controller.stop();
+        });
+
+    EXPECT_THROW(platform.run([](ase::Frame const&) { return true; }),
+            std::runtime_error);
+    EXPECT_FALSE(token.step(kFrameStep));
+
+    dummyContext.releaseFences();
 }

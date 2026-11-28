@@ -43,8 +43,11 @@ namespace ase
 
         /** @brief Produce exactly one frame on the caller-supplied `dt`.
          *
-         * Reports whether the app wants to keep running. Call from the loop
-         * thread.
+         * Reports whether the app wants to keep running. A due window whose
+         * frames in flight are at their limit is waited for, blocking the
+         * loop; if its slot does not free in time, throws
+         * `std::runtime_error` once the other windows have rendered, unless
+         * the app wants to stop. Call from the loop thread.
          */
         bool step(std::chrono::microseconds dt);
 

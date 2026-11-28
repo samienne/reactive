@@ -76,7 +76,9 @@ namespace ase
         /** @brief Produce exactly one frame on demand, on a caller-supplied `dt`.
          *
          * Reports whether the app wants to keep running. A no-op returning false
-         * when no run is active. Called on the loop thread.
+         * when no run is active. Waits, bounded, for a due window's free
+         * in-flight slot, and throws `std::runtime_error` if one stays full
+         * while the app wants to keep running. Called on the loop thread.
          */
         virtual bool stepFrame(std::chrono::microseconds dt) = 0;
 

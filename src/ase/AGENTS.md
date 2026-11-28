@@ -2,7 +2,8 @@
 
 *Last verified against `a662f42` (2026-08-22); the pixel readback note against
 `5a26b28f` (2026-11-22); the fence and backpressure notes against `f1595378`
-(2026-11-22).*
+(2026-11-22); the framebuffer notes against `9e9936b5` (2026-11-22); the
+pause and step notes against `b643b30f` (2026-11-28).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -79,18 +80,31 @@ are in the top-level `docs/`.
   callback/render path an auto tick takes; "paused" suspends auto-cadence frame
   *production*, not the loop (events/IO keep pumping), and dropping the token
   resumes the cadence. `step` lives only on the token, so a free-running loop
-  cannot be stepped by construction.
+  cannot be stepped by construction. Unlike a tick, a step does not skip a due
+  window that has no free in-flight slot: it blocks the loop thread in
+  `WindowBase::waitForSlot` until one of the window's fences signals, then
+  renders it. One deadline covers one `PauseToken::step`, that is one frame
+  (`PlatformBase`'s `stepSlotTimeout_`, 2 s; `setStepSlotTimeout` shortens it
+  for tests). On timeout the other due windows still render, the stuck one stays
+  due, and the step throws `std::runtime_error` unless the app asked to stop.
+  The stuck window misses that frame and renders on a later step, so after a
+  timeout the windows can be a frame apart. The wait relies on fences signalling
+  without the loop thread: GL polls them on the render thread, the dummy queue
+  signals on submit. The dummy context can stand in for a busy GPU:
+  `DummyRenderContext::holdFences()` leaves fences unsignaled until
+  `releaseFences()`, which any thread may call.
 - **`PlatformImpl` is a pure interface; `PlatformBase` holds the shared guts.**
   Mirroring the `WindowImpl`/`WindowBase` split below: `PlatformImpl`
   (`include/ase/platformimpl.h`) is only the public platform virtuals the
-  `Platform` handle and its `PauseToken` call (`makeWindow`, `makeRenderContext`,
-  `run`, `pauseFrames`/`resumeFrames`/`stepFrame`, `requestFrame`, `runLoop`) plus
-  the `getImplOfType` type-erasure plumbing. Every backend derives instead from
-  `PlatformBase` (`include/ase/platformbase.h`, `src/platformbase.cpp`), which
-  owns the injected `loop_`, the shared frame-loop body, the pause/step state, and
-  the loop-contract *protected* virtuals a backend fills in (`handleEvents`,
-  `runConfig`, `wakeSource`, `getRenderWindows`) — none of which are on the public
-  interface. `RunConfig` moved here too (`PlatformBase::RunConfig`).
+  `Platform` handle and its `PauseToken` call (`makeWindow`,
+  `makeRenderContext`, `run`, `pauseFrames`/`resumeFrames`/`stepFrame`,
+  `requestFrame`, `runLoop`) plus the `getImplOfType` type-erasure plumbing.
+  Every backend derives instead from `PlatformBase`
+  (`include/ase/platformbase.h`, `src/platformbase.cpp`), which owns the
+  injected `loop_`, the shared frame-loop body, the pause/step state, and the
+  loop-contract *protected* virtuals a backend fills in (`handleEvents`,
+  `runConfig`, `wakeSource`, `getRenderWindows`) — none of which are on the
+  public interface. `RunConfig` moved here too (`PlatformBase::RunConfig`).
 - **`WindowImpl` is a pure interface; `WindowBase` holds the shared guts.**
   `WindowImpl` (`include/ase/windowimpl.h`) is only the public window virtuals
   plus the `getImplOfType` type-erasure plumbing. Every backend window instead
