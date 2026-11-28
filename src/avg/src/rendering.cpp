@@ -29,8 +29,8 @@
 
 #include <tracy/Tracy.hpp>
 
+#include <algorithm>
 #include <cstdint>
-#include <optional>
 
 namespace avg
 {
@@ -53,6 +53,7 @@ using Vertices = pmr::vector<Vertex>;
 struct Element
 {
     ase::Pipeline pipeline;
+    bool opaque;
     Vertices vertices;
     pmr::vector<uint32_t> indices;
 };
@@ -299,17 +300,19 @@ void renderElements(ase::CommandBuffer& commandBuffer,
         Painter const& painter, pmr::vector<Element>&& elements)
 {
     ZoneScoped;
+    // Blended draws do not write depth, so any opaque draw after them would
+    // cover them; draw the opaque ones first and the rest in paint order.
     auto compare = [](Element const& a, Element const& b)
     {
-        return a.pipeline < b.pipeline;
+        return a.opaque && !b.opaque;
     };
 
-    std::sort(elements.begin(), elements.end(), compare);
+    std::stable_sort(elements.begin(), elements.end(), compare);
 
     std::vector<Vertex> resultVertices;
     std::vector<uint32_t> resultIndices;
 
-    std::optional<ase::Pipeline> previousPipeline;
+    ase::Pipeline const* batchPipeline = nullptr;
 
     size_t vertexCount = 0u;
     size_t indexCount = 0u;
@@ -348,21 +351,16 @@ void renderElements(ase::CommandBuffer& commandBuffer,
         resultIndices.clear();
     };
 
-    for (auto i = elements.begin(); i != elements.end(); ++i)
+    for (auto const& element : elements)
     {
-        auto const& element = *i;
+        bool const batchChanged = batchPipeline
+            && *batchPipeline != element.pipeline;
 
-        bool const pipelineChanged = previousPipeline.has_value()
-                && *previousPipeline != element.pipeline;
+        if (batchChanged && !resultVertices.empty() && !resultIndices.empty())
+            pushElements(*batchPipeline);
 
-        if (!resultVertices.empty()
-                && !resultIndices.empty()
-                && pipelineChanged)
-        {
-            pushElements(element.pipeline);
-
-            previousPipeline = element.pipeline;
-        }
+        if (batchChanged || !batchPipeline)
+            batchPipeline = &element.pipeline;
 
         auto indexOffset = static_cast<unsigned int>(resultVertices.size());
 
@@ -371,13 +369,10 @@ void renderElements(ase::CommandBuffer& commandBuffer,
 
         for (auto index : element.indices)
             resultIndices.push_back(indexOffset + index);
-
-        if (!previousPipeline.has_value())
-            previousPipeline = element.pipeline;
     }
 
-    if (previousPipeline && !resultVertices.empty() && !resultIndices.empty())
-        pushElements(*previousPipeline);
+    if (batchPipeline && !resultVertices.empty() && !resultIndices.empty())
+        pushElements(*batchPipeline);
 }
 
 pmr::vector<Element> generateElements(pmr::memory_resource* memory,
@@ -394,6 +389,7 @@ pmr::vector<Element> generateElements(pmr::memory_resource* memory,
     {
         elements.push_back(Element{
                     painter.getPipeline(mesh.getBrush()),
+                    painter.isOpaque(mesh.getBrush()),
                     generateVertices(memory, mesh, 1.0f - (float)i * step),
                     mesh.getIndices()
                     });
