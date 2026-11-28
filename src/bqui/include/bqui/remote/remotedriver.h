@@ -12,8 +12,10 @@
 #include <ase/keyevent.h>
 #include <ase/platform.h>
 #include <ase/pointerbuttonevent.h>
+#include <ase/readback.h>
 #include <ase/vector.h>
 
+#include <btl/future/future.h>
 #include <btl/runloop.h>
 #include <btl/uniqueid.h>
 
@@ -65,6 +67,45 @@ namespace bqui::remote
          * window-space box the window presents.
          */
         virtual avg::Snapshot snapshot() const = 0;
+
+        /**
+         * @brief Whether `readback` can return pixels.
+         *
+         * False unless overridden.
+         */
+        virtual bool canReadback() const;
+
+        /**
+         * @brief Read back the last frame this window rendered.
+         *
+         * Reads the whole frame behind the frames already submitted and
+         * schedules none. The future has the contract of
+         * `ase::CommandBuffer::pushReadback`. Unless overridden it is returned
+         * already failed with `ase::ReadbackError::Unsupported`.
+         */
+        virtual btl::future::Future<ase::ReadbackImage> readback();
+
+        /**
+         * @brief Mark the window due, so the next frame renders it even when
+         * nothing in it changed.
+         *
+         * Does nothing unless overridden.
+         */
+        virtual void requestFrame();
+
+        /**
+         * @brief Pixels per window-space logical unit in a captured frame.
+         *
+         * 1 unless overridden.
+         */
+        virtual float scalingFactor() const;
+
+        /**
+         * @brief How many frames this window has presented.
+         *
+         * 0 unless overridden.
+         */
+        virtual std::uint64_t presentCount() const;
     };
 
     /**
@@ -92,6 +133,12 @@ namespace bqui::remote
         std::function<void()> sync;
         std::function<RemoteWindows()> liveWindows;
     };
+
+    /**
+     * @brief How long a `window.screenshot` waits for its pixels before it
+     * fails.
+     */
+    inline constexpr std::chrono::seconds kCaptureTimeout{ 5 };
 
     /**
      * @brief The bounds on the bulk results a session hands out as blobs.
@@ -131,14 +178,16 @@ namespace bqui::remote
      * fails when a window's frame slot does not free in time. A multi-frame
      * step advances one frame per loop callback.
      *
-     * A session's blobs live until the client releases them or the session
-     * ends, within `blobLimits`.
+     * A `window.screenshot` whose pixels have not arrived within
+     * `captureTimeout` fails. A session's blobs live until the client releases
+     * them or the session ends, within `blobLimits`.
      */
     class BQUI_EXPORT RemoteDriver
     {
     public:
         RemoteDriver(btl::RunLoop& loop, Transport& transport, RemoteApp app,
                 std::optional<ase::PauseToken> pauseToken = std::nullopt,
+                std::chrono::milliseconds captureTimeout = kCaptureTimeout,
                 BlobLimits blobLimits = {});
         ~RemoteDriver();
 
