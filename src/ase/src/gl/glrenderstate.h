@@ -33,6 +33,7 @@ namespace ase
         void submit(CommandBuffer&& commands);
         void clear(Dispatched, GLbitfield mask);
         void setViewport(Dispatched, Vector2i size);
+        void invalidateTextures(Dispatched);
 
     private:
         // These functions need to be called in dispatched context.

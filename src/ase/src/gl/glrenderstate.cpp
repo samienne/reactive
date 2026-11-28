@@ -288,6 +288,11 @@ void GlRenderState::setViewport(Dispatched, Vector2i size)
     }
 }
 
+void GlRenderState::invalidateTextures(Dispatched)
+{
+    activeTextures_.clear();
+}
+
 void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         CommandBuffer&& commands)
 {

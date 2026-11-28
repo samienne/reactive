@@ -126,6 +126,9 @@ void GlFramebuffer::makeCurrent(Dispatched d, GlDispatchedContext&,
             ++index;
         }
 
+        // allocate() binds on whichever texture unit is active.
+        renderState.invalidateTextures(d);
+
         if (depthTarget_.has_value())
         {
             GlRenderbuffer& depth = const_cast<GlRenderbuffer&>(
