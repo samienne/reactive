@@ -24,7 +24,7 @@ using namespace avg;
 
 namespace
 {
-    size_t const vertexSize = 7;
+    size_t const vertexSize = 9;
 
     pmr::memory_resource* memory()
     {
