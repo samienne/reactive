@@ -34,11 +34,10 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     scheduledWaitEnd_ = std::nullopt;
 
     std::chrono::steady_clock clock;
-    auto lastFrame = clock.now();
+    lastFrame_ = clock.now();
+    pausedAt_ = lastFrame_;
 
     std::chrono::microseconds frameTime{ 0 };
-
-    std::chrono::microseconds steppedTime{ 0 };
 
     bool tickScheduled = false;
 
@@ -71,7 +70,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     // A wake cuts a pending timer short, but never to sooner than frameStep
     // after the last tick.
     auto wakeTick = [this, &tickScheduled, &tickTimer, &tickTimerDue, &tick,
-            &clock, &lastFrame](btl::RunLoop::Controller& controller)
+            &clock](btl::RunLoop::Controller& controller)
     {
         if (tickScheduled && !tickTimerDue)
             return;
@@ -80,7 +79,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
 
         if (tickScheduled)
         {
-            auto paced = std::max(now, lastFrame + frameStep_);
+            auto paced = std::max(now, lastFrame_ + frameStep_);
             if (*tickTimerDue <= paced)
                 return;
 
@@ -149,8 +148,28 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         }
     };
 
+    // The one frame body: ticks and steps both advance the same frameTime.
+    auto produceFrame = [this, &frameCallback, &frameTime](
+            std::chrono::microseconds dt)
+    {
+        frameTime += dt;
+
+        Frame frame { frameTime, dt };
+
+        bool keepRunning;
+        {
+            ZoneScopedN("frameCallback");
+            keepRunning = frameCallback(frame);
+        }
+
+        if (keepRunning)
+            renderDirtyWindows(frame);
+
+        return keepRunning;
+    };
+
     tick = [this, &tickScheduled, &tickTimer, &tickTimerDue, &clock,
-            &lastFrame, &frameCallback, &frameTime, &scheduleTick](
+            &produceFrame, &scheduleTick](
             btl::RunLoop::Controller& controller)
     {
         tickScheduled = false;
@@ -162,7 +181,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
 
         auto waited = scheduledWaitEnd_
             ? std::chrono::duration_cast<std::chrono::microseconds>(
-                    *scheduledWaitEnd_ - lastFrame)
+                    *scheduledWaitEnd_ - lastFrame_)
             : std::chrono::microseconds(0);
         scheduledWaitEnd_ = std::nullopt;
 
@@ -170,8 +189,8 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
 
         auto thisFrame = clock.now();
         auto realElapsed = std::chrono::duration_cast<std::chrono::microseconds>(
-                thisFrame - lastFrame);
-        lastFrame = thisFrame;
+                thisFrame - lastFrame_);
+        lastFrame_ = thisFrame;
 
         // dt is the real elapsed time capped at the longer of the scheduled
         // wait and four frame steps; the wait counts in full even when a wake
@@ -179,23 +198,11 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         auto const maxDt = std::max(4 * frameStep_, waited);
         auto dt = realElapsed > maxDt ? maxDt : realElapsed;
 
-        frameTime += dt;
-
-        Frame frame { frameTime, dt };
-
-        bool keepRunning;
-        {
-            ZoneScopedN("frameCallback");
-            keepRunning = frameCallback(frame);
-        }
-
-        if (!keepRunning)
+        if (!produceFrame(dt))
         {
             controller.stop();
             return;
         }
-
-        renderDirtyWindows(frame);
 
         // Reschedule to the earliest window's next-frame time; a saturated
         // window instead resumes on the fence recheck, so the loop is never
@@ -208,17 +215,16 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
             wakeTick(c);
         };
 
-    stepFrame_ = [this, &steppedTime, &frameCallback](
+    // A step replaces the real time the paused clock was owed, so the
+    // first tick after the resume counts only from the resume.
+    stepFrame_ = [this, &clock, &produceFrame](
             std::chrono::microseconds dt) -> bool
     {
-        steppedTime += dt;
+        lastFrame_ = clock.now();
+        pausedAt_ = lastFrame_;
+        scheduledWaitEnd_ = std::nullopt;
 
-        Frame frame { steppedTime, dt };
-
-        bool keepRunning = frameCallback(frame);
-        renderDirtyWindows(frame);
-
-        return keepRunning;
+        return produceFrame(dt);
     };
 
     btl::RunLoop::Source wakeSourceRegistration;
@@ -322,20 +328,30 @@ std::size_t PlatformBase::countHeldBackWindows()
 
 void PlatformBase::pauseFrames()
 {
-    ++pauseCount_;
-
     auto const now = std::chrono::steady_clock::now();
+
+    if (pauseCount_++ == 0)
+        pausedAt_ = now;
+
     if (scheduledWaitEnd_ && *scheduledWaitEnd_ > now)
         scheduledWaitEnd_ = now;
 }
 
 void PlatformBase::resumeFrames()
 {
-    if (pauseCount_ > 0)
-        --pauseCount_;
-
     if (pauseCount_ == 0)
-        requestFrame();
+        return;
+
+    if (--pauseCount_ != 0)
+        return;
+
+    // The paused interval is not frame time: shift the clock past it.
+    auto const paused = std::chrono::steady_clock::now() - pausedAt_;
+    lastFrame_ += paused;
+    if (scheduledWaitEnd_)
+        *scheduledWaitEnd_ += paused;
+
+    requestFrame();
 }
 
 bool PlatformBase::stepFrame(std::chrono::microseconds dt)
