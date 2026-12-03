@@ -34,6 +34,7 @@
 #include <future>
 #include <optional>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -162,6 +163,13 @@ namespace
                 });
 
         return result;
+    }
+
+    using SeenFrame = std::tuple<std::int64_t, std::int64_t, bool>;
+
+    SeenFrame seen(ase::Frame const& frame)
+    {
+        return { frame.time.count(), frame.dt.count(), frame.continuous };
     }
 } // namespace
 
@@ -492,6 +500,151 @@ TEST(headlessApp, eachStepAdvancesTheFrameTimeByItsDt)
         std::chrono::milliseconds(5), std::chrono::milliseconds(12),
         std::chrono::milliseconds(12), std::chrono::milliseconds(23) };
     EXPECT_EQ(expected, times);
+}
+
+TEST(headlessApp, eachWindowCountsDtFromItsOwnLastFrame)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+
+    auto animating = platform.makeWindow(context, ase::Vector2i(200, 100),
+            false);
+    auto withinAStep = platform.makeWindow(context, ase::Vector2i(200, 100),
+            false);
+    auto idling = platform.makeWindow(context, ase::Vector2i(200, 100),
+            false);
+
+    std::vector<SeenFrame> animatingFrames;
+    std::vector<SeenFrame> withinAStepFrames;
+    std::vector<SeenFrame> idlingFrames;
+    std::vector<SeenFrame> ticks;
+
+    animating.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                animatingFrames.push_back(seen(frame));
+                return std::chrono::microseconds(0);
+            });
+    withinAStep.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                withinAStepFrames.push_back(seen(frame));
+                return kFrameStep;
+            });
+    idling.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                idlingFrames.push_back(seen(frame));
+                return std::chrono::milliseconds(30);
+            });
+
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                auto token = platform.pause();
+                for (int i = 0; i < 5; ++i)
+                    token.step(std::chrono::milliseconds(10));
+                controller.stop();
+            });
+
+    platform.run([&](ase::Frame const& frame)
+            {
+                ticks.push_back(seen(frame));
+                return true;
+            });
+
+    std::vector<SeenFrame> expectedTicks{
+        { 10000, 10000, false }, { 20000, 10000, false },
+        { 30000, 10000, false }, { 40000, 10000, false },
+        { 50000, 10000, false } };
+    EXPECT_EQ(expectedTicks, ticks);
+
+    std::vector<SeenFrame> expectedAnimating{
+        { 10000, 10000, false }, { 20000, 10000, true },
+        { 30000, 10000, true }, { 40000, 10000, true },
+        { 50000, 10000, true } };
+    EXPECT_EQ(expectedAnimating, animatingFrames);
+
+    std::vector<SeenFrame> expectedWithinAStep{
+        { 10000, 10000, false }, { 30000, 20000, true },
+        { 50000, 20000, true } };
+    EXPECT_EQ(expectedWithinAStep, withinAStepFrames);
+
+    std::vector<SeenFrame> expectedIdling{
+        { 10000, 10000, false }, { 40000, 30000, false } };
+    EXPECT_EQ(expectedIdling, idlingFrames);
+}
+
+TEST(headlessApp, aFrameRequestedInTheFrameBeforeIsContinuous)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    std::vector<SeenFrame> frames;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(seen(frame));
+                if (frames.size() < 3)
+                    window.requestFrame();
+                return std::nullopt;
+            });
+
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                auto token = platform.pause();
+                for (int i = 0; i < 4; ++i)
+                    token.step(std::chrono::milliseconds(10));
+                window.requestFrame();
+                token.step(std::chrono::milliseconds(10));
+                token.step(std::chrono::milliseconds(10));
+                controller.stop();
+            });
+
+    platform.run([](ase::Frame const&) { return true; });
+
+    std::vector<SeenFrame> expected{
+        { 10000, 10000, false }, { 20000, 10000, true },
+        { 30000, 10000, true }, { 50000, 20000, false } };
+    EXPECT_EQ(expected, frames);
+}
+
+TEST(headlessApp, aStallIsFrameTime)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    constexpr std::chrono::milliseconds kStall{ 200 };
+
+    std::vector<ase::Frame> frames;
+    std::vector<ase::Frame> ticks;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(frame);
+                if (frames.size() == 2)
+                    std::this_thread::sleep_for(kStall);
+                return std::chrono::microseconds(0);
+            });
+
+    platform.run([&](ase::Frame const& frame)
+            {
+                ticks.push_back(frame);
+                return frames.size() < 3;
+            });
+
+    ASSERT_EQ(3u, frames.size());
+    ASSERT_LE(3u, ticks.size());
+    EXPECT_GE(frames[2].dt.count(),
+            std::chrono::microseconds(kStall).count());
+    EXPECT_TRUE(frames[2].continuous);
+    EXPECT_EQ(ticks[2].time.count(), frames[2].time.count());
+    EXPECT_GE(ticks[2].dt.count(),
+            std::chrono::microseconds(kStall).count());
 }
 
 TEST(headlessApp, runPauseStepResumeKeepsOneTimeline)

@@ -438,7 +438,8 @@ int App::runUntil(bq::signal::AnySignal<bool> running)
 
     auto frameCallback = [&](ase::Frame const& aseFrame) -> bool
     {
-        bq::signal::FrameInfo frame{ getNextFrameId(), aseFrame.dt };
+        bq::signal::FrameInfo frame{ getNextFrameId(), aseFrame.dt,
+            aseFrame.continuous };
 
         runningContext.update(frame);
 
@@ -585,6 +586,7 @@ AnimationGuard::AnimationGuard(AppDeferred& app,
     {
         impl->makeTransaction(
                 std::chrono::milliseconds(0),
+                true,
                 std::nullopt
                 );
     }
@@ -599,6 +601,7 @@ AnimationGuard::~AnimationGuard()
     {
         impl->makeTransaction(
                 std::chrono::milliseconds(0),
+                true,
                 options_
                 );
     }

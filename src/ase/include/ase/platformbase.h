@@ -109,16 +109,15 @@ namespace ase
     private:
         void renderDirtyWindows(Frame const& frame);
 
+        // The tick's frame as `window` sees it: `dt` from its own last frame.
+        Frame windowFrame(WindowBase const& window, Frame const& tick) const;
+
         // The earliest frame time a renderable window wants its next frame at,
         // or nullopt if none does; the loop schedules its next tick to this.
         std::optional<std::chrono::microseconds> earliestFrameTime();
 
         // How many windows want a frame but have no free in-flight slot.
         std::size_t countHeldBackWindows();
-
-        // When the scheduled wait for the next tick ends. A wake that cuts
-        // the timer short keeps it; a pause ends the wait at the pause.
-        std::optional<std::chrono::steady_clock::time_point> scheduledWaitEnd_;
 
         // The wall-clock origin of the next tick's dt, shifted past paused
         // intervals so a resume does not count them.

@@ -92,9 +92,15 @@ GenericWindow::nextFrameTime() const
     return nextFrame_;
 }
 
-std::chrono::microseconds GenericWindow::lastFrameTime() const
+std::optional<std::chrono::microseconds> GenericWindow::lastFrameTime() const
 {
     return lastFrameTime_;
+}
+
+std::optional<std::chrono::microseconds>
+GenericWindow::askedFrameTime() const
+{
+    return askedFrameTime_;
 }
 
 void GenericWindow::requestFrame()
@@ -122,6 +128,9 @@ std::optional<std::chrono::microseconds> GenericWindow::frame(
         nextFrame_ = delay
             ? std::make_optional(frame.time + *delay)
             : std::nullopt;
+        askedFrameTime_ = frameRequested_.load()
+            ? std::make_optional(frame.time)
+            : nextFrame_;
     }
 
     return std::nullopt;

@@ -84,9 +84,13 @@ namespace ase
         // quiesced. The loop schedules its cadence from these across all windows.
         std::optional<std::chrono::microseconds> nextFrameTime() const;
 
-        // The frame time this window last rendered at; the loop paces the next
-        // frame relative to it.
-        std::chrono::microseconds lastFrameTime() const;
+        // The frame time this window last rendered at, or nullopt before its
+        // first frame; the loop paces the next frame relative to it.
+        std::optional<std::chrono::microseconds> lastFrameTime() const;
+
+        // The frame time the last frame's callback asked for the next frame
+        // at, or nullopt if it asked for none.
+        std::optional<std::chrono::microseconds> askedFrameTime() const;
 
         virtual std::optional<std::chrono::microseconds> frame(
                 Frame const& frame) = 0;

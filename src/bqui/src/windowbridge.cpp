@@ -244,6 +244,7 @@ void WindowBridge::wake()
 
 void WindowBridge::makeTransaction(
         std::chrono::microseconds dt,
+        bool continuous,
         std::optional<avg::AnimationOptions> const& animationOptions
         )
 {
@@ -251,7 +252,7 @@ void WindowBridge::makeTransaction(
 
     auto timer = std::chrono::duration_cast<std::chrono::milliseconds>(timer_);
 
-    bq::signal::FrameInfo frameInfo(getNextFrameId(), dt);
+    bq::signal::FrameInfo frameInfo(getNextFrameId(), dt, continuous);
 
     widgetInstanceSignal_.update(frameInfo);
     titleSignal_.update(frameInfo);
@@ -350,7 +351,7 @@ std::optional<bq::signal::signal_time_t> WindowBridge::frame(
 {
     ZoneScoped;
 
-    return onFrame( { timer_, dt });
+    return onFrame({ timer_, dt, false });
 }
 
 std::optional<std::chrono::microseconds> WindowBridge::onFrame(
@@ -371,7 +372,7 @@ std::optional<std::chrono::microseconds> WindowBridge::onFrame(
 
     bool updateDue = nextUpdate_ && *nextUpdate_ <= timer;
     if (needsUpdate_.exchange(false) || updateDue)
-        makeTransaction(frame.dt, std::nullopt);
+        makeTransaction(frame.dt, frame.continuous, std::nullopt);
 
     if (animating_)
     {

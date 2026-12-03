@@ -31,7 +31,6 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
 
     // Cadence frozen at startup; also read by earliestFrameTime().
     frameStep_ = config.frameStep;
-    scheduledWaitEnd_ = std::nullopt;
 
     std::chrono::steady_clock clock;
     lastFrame_ = clock.now();
@@ -144,7 +143,6 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
             auto delay = *earliest - frameTime;
             tickTimer = controller.addTimer(delay, tick);
             tickTimerDue = clock.now() + delay;
-            scheduledWaitEnd_ = tickTimerDue;
         }
     };
 
@@ -154,7 +152,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     {
         frameTime += dt;
 
-        Frame frame { frameTime, dt };
+        Frame frame{ frameTime, dt, false };
 
         bool keepRunning;
         {
@@ -179,24 +177,12 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         if (pauseCount_ != 0)
             return;
 
-        auto waited = scheduledWaitEnd_
-            ? std::chrono::duration_cast<std::chrono::microseconds>(
-                    *scheduledWaitEnd_ - lastFrame_)
-            : std::chrono::microseconds(0);
-        scheduledWaitEnd_ = std::nullopt;
-
         ZoneScopedN("frameTick");
 
         auto thisFrame = clock.now();
-        auto realElapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+        auto dt = std::chrono::duration_cast<std::chrono::microseconds>(
                 thisFrame - lastFrame_);
         lastFrame_ = thisFrame;
-
-        // dt is the real elapsed time capped at the longer of the scheduled
-        // wait and four frame steps; the wait counts in full even when a wake
-        // ends it early.
-        auto const maxDt = std::max(4 * frameStep_, waited);
-        auto dt = realElapsed > maxDt ? maxDt : realElapsed;
 
         if (!produceFrame(dt))
         {
@@ -222,7 +208,6 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     {
         lastFrame_ = clock.now();
         pausedAt_ = lastFrame_;
-        scheduledWaitEnd_ = std::nullopt;
 
         return produceFrame(dt);
     };
@@ -268,7 +253,7 @@ void PlatformBase::renderDirtyWindows(Frame const& frame)
             auto due = window->nextFrameTime();
             if (due && *due <= frame.time && window->canAcquire())
             {
-                window->frame(frame);
+                window->frame(windowFrame(*window, frame));
                 window->submitFrameFence();
             }
         }
@@ -298,9 +283,9 @@ PlatformBase::earliestFrameTime()
                     // next frame to at least frameStep after the last one rather
                     // than free-running the loop. A longer requested delay
                     // (an idle window) is left alone.
-                    auto paced = window->lastFrameTime() + frameStep_;
-                    if (paced > *due)
-                        due = paced;
+                    auto last = window->lastFrameTime();
+                    if (last && *last + frameStep_ > *due)
+                        due = *last + frameStep_;
 
                     if (!earliest || *due < *earliest)
                         earliest = due;
@@ -310,6 +295,21 @@ PlatformBase::earliestFrameTime()
     }
 
     return earliest;
+}
+
+Frame PlatformBase::windowFrame(WindowBase const& window,
+        Frame const& tick) const
+{
+    auto last = window.lastFrameTime();
+    if (!last)
+        return Frame{ tick.time, tick.dt, false };
+
+    // A frame asked for within one frame step continues the previous one
+    // however late it comes; a later frame asked for leaves idle time between.
+    auto asked = window.askedFrameTime();
+    bool continuous = asked && *asked <= *last + frameStep_;
+
+    return Frame{ tick.time, tick.time - *last, continuous };
 }
 
 std::size_t PlatformBase::countHeldBackWindows()
@@ -332,9 +332,6 @@ void PlatformBase::pauseFrames()
 
     if (pauseCount_++ == 0)
         pausedAt_ = now;
-
-    if (scheduledWaitEnd_ && *scheduledWaitEnd_ > now)
-        scheduledWaitEnd_ = now;
 }
 
 void PlatformBase::resumeFrames()
@@ -346,10 +343,7 @@ void PlatformBase::resumeFrames()
         return;
 
     // The paused interval is not frame time: shift the clock past it.
-    auto const paused = std::chrono::steady_clock::now() - pausedAt_;
-    lastFrame_ += paused;
-    if (scheduledWaitEnd_)
-        *scheduledWaitEnd_ += paused;
+    lastFrame_ += std::chrono::steady_clock::now() - pausedAt_;
 
     requestFrame();
 }

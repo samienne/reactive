@@ -66,6 +66,7 @@ public:
 
     void makeTransaction(
             std::chrono::microseconds dt,
+            bool continuous,
             std::optional<avg::AnimationOptions> const& animationOptions
             );
 

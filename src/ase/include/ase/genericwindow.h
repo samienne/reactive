@@ -46,9 +46,16 @@ namespace ase
         std::optional<std::chrono::microseconds> nextFrameTime() const;
 
         /**
-         * @brief The frame time this window last rendered at.
+         * @brief The frame time this window last rendered at, or nullopt
+         * before its first frame.
          */
-        std::chrono::microseconds lastFrameTime() const;
+        std::optional<std::chrono::microseconds> lastFrameTime() const;
+
+        /**
+         * @brief The frame time the last frame's callback asked for the next
+         * frame at, or nullopt if it asked for none.
+         */
+        std::optional<std::chrono::microseconds> askedFrameTime() const;
 
         /** @brief The only member callable off the loop thread. */
         void requestFrame();
@@ -106,7 +113,8 @@ namespace ase
         std::optional<std::chrono::microseconds> nextFrame_ =
             (std::chrono::microseconds::min)();
         std::atomic<bool> frameRequested_{ false };
-        std::chrono::microseconds lastFrameTime_{ 0 };
+        std::optional<std::chrono::microseconds> lastFrameTime_;
+        std::optional<std::chrono::microseconds> askedFrameTime_;
         bool hover_ = false;
 
         std::array<bool, 15> buttonPressedState_ = { {

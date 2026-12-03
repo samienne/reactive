@@ -37,9 +37,14 @@ WindowBase::nextFrameTime() const
     return genericWindow_.nextFrameTime();
 }
 
-std::chrono::microseconds WindowBase::lastFrameTime() const
+std::optional<std::chrono::microseconds> WindowBase::lastFrameTime() const
 {
     return genericWindow_.lastFrameTime();
+}
+
+std::optional<std::chrono::microseconds> WindowBase::askedFrameTime() const
+{
+    return genericWindow_.askedFrameTime();
 }
 
 bool WindowBase::canAcquire() const
