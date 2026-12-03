@@ -27,11 +27,17 @@
 
 #pragma comment(lib, "ws2_32.lib")
 
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+
 namespace btl
 {
 namespace
 {
     using Clock = std::chrono::steady_clock;
+    using FileTimeTicks = std::chrono::duration<LONGLONG, std::ratio<1,
+            10000000>>;
 
     // WSAStartup is refcounted; one guard per RunLoop keeps winsock up for its
     // lifetime without caring who else started it.
@@ -55,6 +61,8 @@ namespace
         Win32RunLoop()
         {
             wakeup_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            timer_ = CreateWaitableTimerExW(nullptr, nullptr,
+                    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
         }
 
         ~Win32RunLoop() override
@@ -64,6 +72,8 @@ namespace
                     WSACloseEvent(entry.second.event);
             if (wakeup_)
                 CloseHandle(wakeup_);
+            if (timer_)
+                CloseHandle(timer_);
         }
 
         SourceId addReadable(NativeHandle handle,
@@ -134,6 +144,26 @@ namespace
                 std::vector<SourceId> ids;
                 handles.push_back(wakeup_);
 
+                DWORD timeout = INFINITE;
+                if (!timers_.empty())
+                {
+                    auto remaining = soonestDeadline() - Clock::now();
+                    if (remaining <= Clock::duration::zero())
+                    {
+                        timeout = 0;
+                    }
+                    else if (timer_ && armTimer(remaining))
+                    {
+                        handles.push_back(timer_);
+                    }
+                    else
+                    {
+                        timeout = (DWORD)std::chrono::ceil<
+                                std::chrono::milliseconds>(remaining).count();
+                    }
+                }
+                std::size_t firstSource = handles.size();
+
                 bool hasMessages = false;
                 SourceId messageId = 0;
                 for (auto& entry : sources_)
@@ -151,7 +181,6 @@ namespace
                     ids.push_back(entry.first);
                 }
 
-                DWORD timeout = nextTimeout();
                 DWORD result;
                 {
                     ZoneScopedN("RunLoop wait");
@@ -181,8 +210,8 @@ namespace
                         && result < WAIT_OBJECT_0 + handles.size())
                 {
                     DWORD index = result - WAIT_OBJECT_0;
-                    if (index != 0) // 0 is the wakeup event.
-                        fireSocket(ids[index - 1]);
+                    if (index >= firstSource)
+                        fireSocket(ids[index - firstSource]);
                     fireExpiredTimers();
                 }
             }
@@ -387,20 +416,22 @@ namespace
             }
         }
 
-        DWORD nextTimeout()
+        Clock::time_point soonestDeadline() const
         {
-            if (timers_.empty())
-                return INFINITE;
-
             auto soonest = timers_.begin()->second.deadline;
             for (auto& entry : timers_)
                 soonest = std::min(soonest, entry.second.deadline);
+            return soonest;
+        }
 
-            auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    soonest - Clock::now()).count();
-            if (ms < 0)
-                return 0;
-            return (DWORD)ms;
+        // A millisecond wait timeout rounds to whole system ticks (15.6 ms by
+        // default), so a 16.7 ms frame timer would fire every second tick.
+        bool armTimer(Clock::duration remaining)
+        {
+            LARGE_INTEGER due;
+            due.QuadPart = -std::chrono::ceil<FileTimeTicks>(remaining).count();
+            return SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)
+                    != FALSE;
         }
 
         void fireExpiredTimers()
@@ -428,6 +459,7 @@ namespace
 
         WinsockGuard winsock_;
         HANDLE wakeup_ = nullptr;
+        HANDLE timer_ = nullptr;
         std::map<SourceId, Source> sources_;
         std::map<TimerId, Timer> timers_;
         std::mutex mutex_;
