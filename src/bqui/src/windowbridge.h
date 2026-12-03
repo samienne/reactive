@@ -75,6 +75,8 @@ public:
 
     std::string getTitle() const;
 
+    ase::Window& getAseWindow();
+
     widget::Instance const& getWidgetInstance() const;
 
     /** @brief A resolved introspection snapshot of the current widget tree, in

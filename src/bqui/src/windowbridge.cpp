@@ -69,6 +69,10 @@ WindowBridge::WindowBridge(ase::Platform &platform, ase::RenderContext& context,
         windowData_->invokeOnClose();
         windowData_->close();
     });
+    aseWindow.setSuspendedCallback([this](bool suspended)
+            {
+                windowData_->setSuspended(suspended);
+            });
     aseWindow.setResizeCallback([this]()
             {
                 size_.handle.set(aseWindow.getSize().cast<float>());
@@ -232,8 +236,15 @@ WindowBridge::WindowBridge(ase::Platform &platform, ase::RenderContext& context,
 
 WindowBridge::~WindowBridge()
 {
-    std::lock_guard<std::mutex> lock(wakeTarget_->mutex);
-    wakeTarget_->bridge = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(wakeTarget_->mutex);
+        wakeTarget_->bridge = nullptr;
+    }
+
+    // aseWindow is destroyed after windowData_.
+    aseWindow.setSuspendedCallback(nullptr);
+    if (aseWindow.isSuspended())
+        windowData_->setSuspended(false);
 }
 
 void WindowBridge::wake()
@@ -426,6 +437,11 @@ uint64_t WindowBridge::getFrames() const
 std::string WindowBridge::getTitle() const
 {
     return titleSignal_.evaluate<0>().get<0>();
+}
+
+ase::Window& WindowBridge::getAseWindow()
+{
+    return aseWindow;
 }
 
 widget::Instance const& WindowBridge::getWidgetInstance() const

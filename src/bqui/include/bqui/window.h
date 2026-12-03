@@ -39,6 +39,14 @@ namespace bqui
 
         bq::signal::AnySignal<std::string> const& getTitle() const;
 
+        /**
+         * @brief Whether the platform has suspended the window, as while it
+         * is minimised, so it is not rendered.
+         *
+         * False while the window is not open in an app.
+         */
+        bq::signal::AnySignal<bool> const& isSuspended() const;
+
         void invokeOnClose() const;
 
         /** @brief This window's identity, which its copies share. */

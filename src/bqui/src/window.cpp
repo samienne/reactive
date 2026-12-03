@@ -24,6 +24,11 @@ bq::signal::AnySignal<std::string> const& Window::getTitle() const
     return data_->getTitle();
 }
 
+bq::signal::AnySignal<bool> const& Window::isSuspended() const
+{
+    return data_->isSuspended();
+}
+
 void Window::invokeOnClose() const
 {
     data_->invokeOnClose();

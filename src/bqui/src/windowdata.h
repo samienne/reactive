@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bq/signal/input.h>
 #include <bq/signal/signal.h>
 
 #include <btl/uniqueid.h>
@@ -16,10 +17,10 @@ namespace bqui
 
     /** @brief A window's persistent state, shared by every copy of a Window.
      *
-     * Holds the window's identity, title and close callbacks — but none of its
-     * contents: the widget is supplied to App::addWindow at mount and lives in
-     * the app-owned impl, so a widget may capture the Window that owns it
-     * without a retain cycle. The link back to the app is weak, so close() is a
+     * Holds the window's identity, title, suspended state and close callbacks
+     * — but none of its contents: the widget is supplied to App::addWindow at
+     * mount and lives in the app-owned impl, so a widget may capture the
+     * Window that owns it without a retain cycle. The link back to the app is weak, so close() is a
      * no-op for a window that was never added or whose app is gone.
      *
      * The mutable parts (the app reference and the close callbacks) are guarded
@@ -29,7 +30,7 @@ namespace bqui
     {
     public:
         explicit WindowData(bq::signal::AnySignal<std::string> const& title) :
-            title_(title.share())
+            WindowData(title, bq::signal::makeInput(false))
         {
         }
 
@@ -44,6 +45,21 @@ namespace bqui
         bq::signal::AnySignal<std::string> const& getTitle() const
         {
             return title_;
+        }
+
+        bq::signal::AnySignal<bool> const& isSuspended() const
+        {
+            return suspended_;
+        }
+
+        /**
+         * @brief Sets the suspended state the window reports.
+         *
+         * Any thread.
+         */
+        void setSuspended(bool value) const
+        {
+            suspendedHandle_.set(value);
         }
 
         void addCloseCallback(std::function<void()> const& cb)
@@ -90,8 +106,22 @@ namespace bqui
         }
 
     private:
+        using SuspendedInput = bq::signal::Input<
+            bq::signal::SignalResult<bool>,
+            bq::signal::SignalResult<bool>>;
+
+        WindowData(bq::signal::AnySignal<std::string> const& title,
+                SuspendedInput suspended) :
+            title_(title.share()),
+            suspended_(std::move(suspended.signal)),
+            suspendedHandle_(std::move(suspended.handle))
+        {
+        }
+
         btl::UniqueId const id_ = btl::makeUniqueId();
         bq::signal::AnySignal<std::string> title_;
+        bq::signal::AnySignal<bool> suspended_;
+        mutable bq::signal::InputHandle<bool> suspendedHandle_;
 
         mutable std::mutex mutex_;
         mutable std::weak_ptr<AppDeferred> app_;

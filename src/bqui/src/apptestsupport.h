@@ -47,6 +47,13 @@ namespace bqui::test
          * input path.
          */
         static void injectClick(App& app, std::size_t index, float x, float y);
+
+        /**
+         * @brief Suspends or resumes window @p index as the platform would.
+         *
+         * The app must run on the dummy platform, not headless.
+         */
+        static void setSuspended(App& app, std::size_t index, bool value);
     };
 
     /**

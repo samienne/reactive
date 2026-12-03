@@ -16,6 +16,7 @@
 #include <ase/platform.h>
 #include <ase/cursor.h>
 #include <ase/dummyplatform.h>
+#include <ase/dummywindow.h>
 #include <ase/rendercontext.h>
 #include <ase/window.h>
 #include <ase/pointerbuttonevent.h>
@@ -1219,6 +1220,253 @@ TEST(headlessApp, lostVblankWakesFallBackToTheTimer)
 
     EXPECT_TRUE(sawWakes);
     EXPECT_EQ(4, frames);
+}
+
+TEST(headlessApp, aSuspendedWindowGetsNoFramesWhileAnotherAnimates)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+
+    auto cut = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+    auto other = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+    auto& cutDummy = cut.getImpl<ase::DummyWindow>();
+
+    std::vector<SeenFrame> cutFrames;
+    std::vector<SeenFrame> otherFrames;
+    std::vector<SeenFrame> ticks;
+
+    cut.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                cutFrames.push_back(seen(frame));
+                return std::chrono::microseconds(0);
+            });
+    other.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                otherFrames.push_back(seen(frame));
+                return std::chrono::microseconds(0);
+            });
+
+    bool suspendedDuringCut = false;
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                auto token = platform.pause();
+                token.step(std::chrono::milliseconds(10));
+                token.step(std::chrono::milliseconds(10));
+
+                cutDummy.setSuspended(true);
+                suspendedDuringCut = cut.isSuspended();
+                for (int i = 0; i < 3; ++i)
+                    token.step(std::chrono::milliseconds(10));
+
+                cutDummy.setSuspended(false);
+                token.step(std::chrono::milliseconds(10));
+                token.step(std::chrono::milliseconds(10));
+                controller.stop();
+            });
+
+    platform.run([&](ase::Frame const& frame)
+            {
+                ticks.push_back(seen(frame));
+                return true;
+            });
+
+    EXPECT_TRUE(suspendedDuringCut);
+    EXPECT_FALSE(cut.isSuspended());
+
+    std::vector<SeenFrame> expectedTicks{
+        { 10000, 10000, false }, { 20000, 10000, false },
+        { 30000, 10000, false }, { 40000, 10000, false },
+        { 50000, 10000, false }, { 60000, 10000, false },
+        { 70000, 10000, false } };
+    EXPECT_EQ(expectedTicks, ticks);
+
+    std::vector<SeenFrame> expectedCut{
+        { 10000, 10000, false }, { 20000, 10000, true },
+        { 60000, 40000, false }, { 70000, 10000, true } };
+    EXPECT_EQ(expectedCut, cutFrames);
+
+    std::vector<SeenFrame> expectedOther{
+        { 10000, 10000, false }, { 20000, 10000, true },
+        { 30000, 10000, true }, { 40000, 10000, true },
+        { 50000, 10000, true }, { 60000, 10000, true },
+        { 70000, 10000, true } };
+    EXPECT_EQ(expectedOther, otherFrames);
+}
+
+TEST(headlessApp, aFrameRequestedWhileSuspendedComesOnResume)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+    auto& dummy = window.getImpl<ase::DummyWindow>();
+
+    std::vector<SeenFrame> frames;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(seen(frame));
+                return std::nullopt;
+            });
+
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                auto token = platform.pause();
+                token.step(std::chrono::milliseconds(10));
+
+                dummy.setSuspended(true);
+                window.requestFrame();
+                token.step(std::chrono::milliseconds(10));
+                token.step(std::chrono::milliseconds(10));
+
+                dummy.setSuspended(false);
+                token.step(std::chrono::milliseconds(10));
+                token.step(std::chrono::milliseconds(10));
+                controller.stop();
+            });
+
+    platform.run([](ase::Frame const&)
+            {
+                return true;
+            });
+
+    std::vector<SeenFrame> expected{
+        { 10000, 10000, false }, { 40000, 30000, false } };
+    EXPECT_EQ(expected, frames);
+}
+
+TEST(headlessApp, aLoopWithEveryWindowSuspendedIdles)
+{
+    constexpr std::chrono::milliseconds kSuspendFor{ 100 };
+
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+    auto& dummy = window.getImpl<ase::DummyWindow>();
+
+    std::vector<SeenFrame> frames;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(seen(frame));
+                return std::chrono::microseconds(0);
+            });
+
+    btl::RunLoop::Timer deadline;
+    btl::RunLoop::Timer resume;
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                deadline = controller.addTimer(std::chrono::seconds(10),
+                        [](btl::RunLoop::Controller& c)
+                        {
+                            ADD_FAILURE() << "the test timed out";
+                            c.stop();
+                        });
+            });
+
+    int ticks = 0;
+    int ticksAtSuspend = 0;
+    std::optional<int> ticksWhileSuspended;
+
+    platform.run([&](ase::Frame const&)
+            {
+                ++ticks;
+                if (frames.size() == 3 && !dummy.isSuspended()
+                        && !ticksWhileSuspended)
+                {
+                    dummy.setSuspended(true);
+                    ticksAtSuspend = ticks;
+                    loop.post([&](btl::RunLoop::Controller& controller)
+                            {
+                                resume = controller.addTimer(kSuspendFor,
+                                        [&](btl::RunLoop::Controller&)
+                                        {
+                                            ticksWhileSuspended =
+                                                ticks - ticksAtSuspend;
+                                            dummy.setSuspended(false);
+                                        });
+                            });
+                }
+
+                return frames.size() < 5;
+            });
+
+    ASSERT_TRUE(ticksWhileSuspended);
+    EXPECT_LE(*ticksWhileSuspended, 1);
+
+    ASSERT_EQ(5u, frames.size());
+    auto resumedDt = std::chrono::microseconds(std::get<1>(frames[3]));
+    EXPECT_EQ(std::get<0>(frames[3]) - std::get<0>(frames[2]),
+            resumedDt.count());
+    EXPECT_GE(resumedDt, kSuspendFor);
+    EXPECT_FALSE(std::get<2>(frames[3]));
+    EXPECT_TRUE(std::get<2>(frames[4]));
+}
+
+TEST(headlessApp, windowReportsSuspendedAsASignal)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+
+    App app;
+    app.platform(platform);
+    app.headless(false);
+
+    auto w = window(bq::signal::constant<std::string>("Test"));
+    app.addWindow(w, label("a"));
+
+    std::vector<bool> states;
+    auto suspended = w.isSuspended();
+    auto running = std::move(suspended).map([&states](bool value)
+            {
+                if (states.empty() || states.back() != value)
+                    states.push_back(value);
+                return true;
+            });
+
+    constexpr std::chrono::milliseconds kWait{ 50 };
+    btl::RunLoop::Timer step;
+    std::uint64_t framesBefore = 0;
+    std::uint64_t framesWhileSuspended = 0;
+    std::uint64_t framesAfter = 0;
+    std::vector<bool> statesWhileSuspended;
+
+    auto finish = [&](btl::RunLoop::Controller& controller)
+    {
+        framesAfter = test::FrameDriver::windowFrames(app, 0);
+        controller.stop();
+    };
+
+    auto resume = [&](btl::RunLoop::Controller& controller)
+    {
+        framesWhileSuspended = test::FrameDriver::windowFrames(app, 0);
+        statesWhileSuspended = states;
+        test::WindowInput::setSuspended(app, 0, false);
+        step = controller.addTimer(kWait, finish);
+    };
+
+    auto suspend = [&](btl::RunLoop::Controller& controller)
+    {
+        framesBefore = test::FrameDriver::windowFrames(app, 0);
+        test::WindowInput::setSuspended(app, 0, true);
+        step = controller.addTimer(kWait, resume);
+    };
+
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                step = controller.addTimer(kWait, suspend);
+            });
+
+    app.run(std::move(running));
+
+    EXPECT_EQ((std::vector<bool>{ false, true }), statesWhileSuspended);
+    EXPECT_EQ((std::vector<bool>{ false, true, false }), states);
+    EXPECT_EQ(framesBefore, framesWhileSuspended);
+    EXPECT_GT(framesAfter, framesWhileSuspended);
 }
 
 TEST(headlessApp, windowTearingIsOffByDefaultAndRoundTrips)

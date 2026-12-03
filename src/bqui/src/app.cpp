@@ -32,6 +32,7 @@
 #include <ase/rendercontext.h>
 #include <ase/platform.h>
 #include <ase/dummyplatform.h>
+#include <ase/dummywindow.h>
 
 #include <btl/runloop.h>
 #include <btl/future/promise.h>
@@ -550,6 +551,12 @@ void test::WindowInput::injectClick(App& app, std::size_t index, float x,
     ase::Vector2f pos(x, y);
     impl->injectPointerButton(0, 1, pos, ase::ButtonState::down);
     impl->injectPointerButton(0, 1, pos, ase::ButtonState::up);
+}
+
+void test::WindowInput::setSuspended(App& app, std::size_t index, bool value)
+{
+    app.d()->windowBridges_.at(index)->getAseWindow()
+        .getImpl<ase::DummyWindow>().setSuspended(value);
 }
 
 int test::FrameDriver::run(App& app, btl::RunLoop& loop, std::size_t frames,
