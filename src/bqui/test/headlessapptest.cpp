@@ -1042,8 +1042,9 @@ TEST(headlessApp, vblankWakesPaceAnAnimation)
     auto context = platform.makeRenderContext();
     auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
 
-    // Long enough that timer slack cannot make a wake count as late.
-    constexpr std::chrono::microseconds kPeriod{ 25000 };
+    // Each wake must reach the loop before the tick's backstop, two periods
+    // after it is due, so the period is long enough to absorb late timers.
+    constexpr std::chrono::microseconds kPeriod{ 125000 };
     auto origin = Clock::now();
     dummy.setRefreshPeriod(kPeriod);
     dummy.setVblank(origin);
