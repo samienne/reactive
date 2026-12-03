@@ -46,12 +46,17 @@ RenderContext DummyPlatform::makeRenderContext()
                 shared_from_this()));
 }
 
-PlatformBase::RunConfig DummyPlatform::runConfig()
+void DummyPlatform::setRefreshPeriod(std::chrono::microseconds period)
 {
-    RunConfig config;
-    config.frameStep = std::chrono::microseconds(16667);
+    period_ = period;
+}
 
-    return config;
+PlatformBase::DisplayTiming DummyPlatform::displayTiming()
+{
+    DisplayTiming timing;
+    timing.period = period_;
+
+    return timing;
 }
 
 std::vector<std::weak_ptr<WindowBase>>& DummyPlatform::getRenderWindows()

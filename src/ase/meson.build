@@ -63,7 +63,7 @@ elif target_machine.system() == 'windows'
 
   system_deps = [glheadersdep, gldep]
   system_cpp_args = []
-  system_link_args = ['shcore.lib', 'winmm.lib']
+  system_link_args = ['shcore.lib', 'winmm.lib', 'dwmapi.lib']
   system_incs = []
   system_src = [
     'src/windows/wglplatform.cpp',

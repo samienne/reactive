@@ -50,6 +50,9 @@ namespace
     // the run completes cleanly, not its timing.
     constexpr std::chrono::microseconds kFrameStep{ 16667 };
 
+    // The dummy platform's default refresh period.
+    constexpr std::chrono::microseconds kDummyPeriod{ 16667 };
+
     // A quiescing frame is the last tick the loop runs until it is woken,
     // so a test that ends on one stops the loop from it.
     void stopLoop(btl::RunLoop& loop)
@@ -443,7 +446,7 @@ TEST(headlessApp, requestFrameCutsALongWaitShort)
     EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(
                 secondFrame - firstFrame).count(), 2000);
     EXPECT_GE((secondFrameTime - firstFrameTime).count(),
-            std::chrono::microseconds(kRequest).count() - 1000);
+            (kRequest - kDummyPeriod).count());
 }
 
 TEST(headlessApp, aPauseDuringALongWaitIsNotCounted)
@@ -463,7 +466,9 @@ TEST(headlessApp, aWaitBeforeAShortPauseCounts)
             std::chrono::milliseconds(600), kPause);
 
     ASSERT_TRUE(r.advance.has_value());
-    EXPECT_GE(r.advance->count(), r.waitedBeforePause.count());
+    EXPECT_GE(r.advance->count(),
+            (r.waitedBeforePause - kDummyPeriod).count());
+    EXPECT_EQ(0, r.advance->count() % kDummyPeriod.count());
     EXPECT_LT(r.advance->count(), (r.waitedBeforePause + kPause / 2).count());
 }
 
@@ -474,7 +479,9 @@ TEST(headlessApp, aWaitThatEndsDuringAPauseCountsUpToThePause)
             std::chrono::milliseconds(400), kPause);
 
     ASSERT_TRUE(r.advance.has_value());
-    EXPECT_GE(r.advance->count(), r.waitedBeforePause.count());
+    EXPECT_GE(r.advance->count(),
+            (r.waitedBeforePause - kDummyPeriod).count());
+    EXPECT_EQ(0, r.advance->count() % kDummyPeriod.count());
     EXPECT_LT(r.advance->count(), (r.waitedBeforePause + kPause / 2).count());
 }
 
@@ -714,11 +721,87 @@ TEST(headlessApp, aStallIsFrameTime)
     ASSERT_EQ(3u, frames.size());
     ASSERT_LE(3u, ticks.size());
     EXPECT_GE(frames[2].dt.count(),
-            std::chrono::microseconds(kStall).count());
+            (kStall - kDummyPeriod).count());
+    EXPECT_EQ(0, frames[2].dt.count() % kDummyPeriod.count());
     EXPECT_TRUE(frames[2].continuous);
     EXPECT_EQ(ticks[2].time.count(), frames[2].time.count());
     EXPECT_GE(ticks[2].dt.count(),
-            std::chrono::microseconds(kStall).count());
+            (kStall - kDummyPeriod).count());
+}
+
+TEST(headlessApp, frameTimesLieOnTheRefreshGrid)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    std::vector<ase::Frame> frames;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(frame);
+                return std::chrono::microseconds(0);
+            });
+
+    std::vector<ase::Frame> ticks;
+    platform.run([&](ase::Frame const& frame)
+            {
+                ticks.push_back(frame);
+                return ticks.size() < 6;
+            });
+
+    ASSERT_EQ(6u, ticks.size());
+    for (auto const& tick : ticks)
+    {
+        EXPECT_GT(tick.dt.count(), 0);
+        EXPECT_EQ(0, tick.dt.count() % kDummyPeriod.count());
+        EXPECT_EQ(0, tick.time.count() % kDummyPeriod.count());
+    }
+
+    ASSERT_EQ(5u, frames.size());
+    for (auto const& frame : frames)
+        EXPECT_EQ(0, frame.time.count() % kDummyPeriod.count());
+}
+
+TEST(headlessApp, aPeriodChangeIsPickedUpOnTheNextTick)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    constexpr std::chrono::microseconds kPeriod{ 10000 };
+
+    std::optional<std::chrono::microseconds> changedAt;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                if (!changedAt)
+                {
+                    changedAt = frame.time;
+                    platform.getImpl<ase::DummyPlatform>().setRefreshPeriod(
+                            kPeriod);
+                }
+                return std::chrono::microseconds(0);
+            });
+
+    std::vector<ase::Frame> ticks;
+    platform.run([&](ase::Frame const& frame)
+            {
+                ticks.push_back(frame);
+                return ticks.size() < 5;
+            });
+
+    ASSERT_TRUE(changedAt.has_value());
+    EXPECT_EQ(kDummyPeriod.count(), changedAt->count());
+    ASSERT_EQ(5u, ticks.size());
+    for (std::size_t i = 1; i < ticks.size(); ++i)
+    {
+        EXPECT_GT(ticks[i].dt.count(), 0);
+        EXPECT_EQ(0, ticks[i].dt.count() % kPeriod.count());
+        EXPECT_EQ(0, (ticks[i].time - *changedAt).count() % kPeriod.count());
+    }
 }
 
 TEST(headlessApp, runPauseStepResumeKeepsOneTimeline)
@@ -803,6 +886,12 @@ TEST(headlessApp, runPauseStepResumeKeepsOneTimeline)
         std::chrono::milliseconds(5), std::chrono::milliseconds(7) };
     EXPECT_EQ(expectedSteps, steps);
 
+    for (auto const& record : records)
+    {
+        if (record.phase != Phase::paused)
+            EXPECT_EQ(0, record.dt.count() % kDummyPeriod.count());
+    }
+
     auto firstResumed = std::find_if(records.begin(), records.end(),
             [](Record const& record)
             {
@@ -811,7 +900,9 @@ TEST(headlessApp, runPauseStepResumeKeepsOneTimeline)
     ASSERT_NE(records.end(), firstResumed);
     auto sinceResume = std::chrono::duration_cast<std::chrono::microseconds>(
             firstResumed->wall - resumedAt);
-    EXPECT_LE(firstResumed->dt.count(), sinceResume.count());
+    EXPECT_LE(firstResumed->dt.count(),
+            (sinceResume + kDummyPeriod).count());
+    EXPECT_EQ(0, firstResumed->dt.count() % kDummyPeriod.count());
 
     EXPECT_GT(framesDrawnAfterResume, 0);
 }

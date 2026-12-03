@@ -24,22 +24,12 @@ namespace ase
      *
      * Owns the single frame-loop implementation -- `run()`, the pause/step
      * control, and `requestFrame()` over the injected run loop -- and leaves
-     * each backend only its per-tick hooks: event draining, cadence config,
+     * each backend only its per-tick hooks: event draining, display timing,
      * wake source, and the live render-window list.
      */
     class ASE_EXPORT PlatformBase : public PlatformImpl
     {
     public:
-        /** @brief The static cadence the shared frame loop targets.
-         *
-         * Just the scalars that differ between GLX, WGL and the dummy backends.
-         */
-        struct RunConfig
-        {
-            /** The interval the frame cadence targets. */
-            std::chrono::microseconds frameStep = std::chrono::microseconds(16667);
-        };
-
         void run(std::function<bool(Frame const&)> frameCallback) override;
         void pauseFrames() override;
         void resumeFrames() override;
@@ -48,6 +38,18 @@ namespace ase
         btl::RunLoop& runLoop() override;
 
     protected:
+        /**
+         * @brief The display timing a tick's frame is paced to.
+         *
+         * Frame times lie on the grid of `period` through `vblank`, or through
+         * the last frame's time when no vblank is known.
+         */
+        struct DisplayTiming
+        {
+            std::chrono::microseconds period{ 16667 };
+            std::optional<std::chrono::steady_clock::time_point> vblank;
+        };
+
         /** @brief Bind the platform to the run loop it drives frames on.
          *
          * The loop is owned by the caller (App, a test) and must outlive the
@@ -63,13 +65,14 @@ namespace ase
          */
         virtual void handleEvents() = 0;
 
-        /** @brief The static cadence and headless self-pump parameters the
-         * shared `run` loop uses.
+        /**
+         * @brief The refresh period and, where known, a recent vblank.
          *
-         * The default is an on-demand loop; each backend overrides what it
-         * needs.
+         * Queried every tick and never cached, since the period can change
+         * between any two frames. The default is a fixed 16667 us period with
+         * no vblank.
          */
-        virtual RunConfig runConfig();
+        virtual DisplayTiming displayTiming();
 
         /** @brief The OS handle the loop waits on for input, drained via
          * `handleEvents()`.
@@ -102,26 +105,37 @@ namespace ase
         // frames.
         int pauseCount_ = 0;
 
-        // The minimum interval between an animating window's frames, taken from
-        // runConfig().frameStep at loop start; caps the interactive cadence.
-        std::chrono::microseconds frameStep_{ 0 };
-
     private:
-        void renderDirtyWindows(Frame const& frame);
+        using Clock = std::chrono::steady_clock;
+
+        void renderDirtyWindows(Frame const& frame,
+                std::chrono::microseconds period);
 
         // The tick's frame as `window` sees it: `dt` from its own last frame.
-        Frame windowFrame(WindowBase const& window, Frame const& tick) const;
+        Frame windowFrame(WindowBase const& window, Frame const& tick,
+                std::chrono::microseconds period) const;
 
         // The earliest frame time a renderable window wants its next frame at,
         // or nullopt if none does; the loop schedules its next tick to this.
-        std::optional<std::chrono::microseconds> earliestFrameTime();
+        std::optional<std::chrono::microseconds> earliestFrameTime(
+                std::chrono::microseconds period);
+
+        // The intended present time of a tick at `t`: the first grid point
+        // after `t` and after the last frame's.
+        Clock::time_point presentTime(Clock::time_point t,
+                DisplayTiming const& timing) const;
+
+        // When to tick for a present time at or after `due`: one period
+        // before it.
+        Clock::time_point tickTimeFor(Clock::time_point due,
+                DisplayTiming const& timing) const;
 
         // How many windows want a frame but have no free in-flight slot.
         std::size_t countHeldBackWindows();
 
-        // The wall-clock origin of the next tick's dt, shifted past paused
-        // intervals so a resume does not count them.
-        std::chrono::steady_clock::time_point lastFrame_;
+        // The last frame's intended present time on the wall clock, shifted
+        // past paused intervals so a resume does not count them.
+        Clock::time_point lastPresent_;
 
         // When the outermost pause began, or the last step while paused.
         std::chrono::steady_clock::time_point pausedAt_;

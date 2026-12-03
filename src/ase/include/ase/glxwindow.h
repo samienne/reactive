@@ -91,6 +91,7 @@ namespace ase
         ::Cursor getXCursor(CursorKind kind);
 
         friend class GlxDispatchedContext;
+        friend class GlxPlatform;
         ::GLXWindow getGlxWindowId() const;
 
     private:

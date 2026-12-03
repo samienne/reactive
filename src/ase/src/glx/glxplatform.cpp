@@ -22,6 +22,10 @@
 
 #include <tracy/Tracy.hpp>
 
+#include <chrono>
+#include <cstdint>
+#include <cstring>
+#include <optional>
 #include <vector>
 #include <algorithm>
 #include <stdexcept>
@@ -45,6 +49,12 @@ Platform makeDefaultPlatform(btl::RunLoop& loop)
 typedef GLXContext (*glXCreateContextAttribsArbProc)(Display*, GLXFBConfig,
         GLXContext, Bool, const int*);
 static glXCreateContextAttribsArbProc glXCreateContextAttribsARB = 0;
+
+typedef Bool (*glXGetMscRateOmlProc)(Display*, GLXDrawable, int32_t*,
+        int32_t*);
+
+constexpr std::chrono::seconds kPeriodAge{ 1 };
+constexpr std::chrono::microseconds kDefaultPeriod{ 16667 };
 
 static bool ctxErrorOccurred = false;
 static int ctxErrorHandler(Display* /*dpy*/, XErrorEvent* /*ev*/)
@@ -116,6 +126,12 @@ private:
     bool gl3Enabled_ = true;
     bool gl4Enabled_ = false;
     bool xsync_ = false;
+
+    // The refresh period from GLX_OML_sync_control, re-read at most once a
+    // second since the query is an X round trip under the X lock.
+    glXGetMscRateOmlProc getMscRate_ = nullptr;
+    std::chrono::microseconds period_ = kDefaultPeriod;
+    std::optional<std::chrono::steady_clock::time_point> periodReadAt_;
 };
 
 GlxPlatformDeferred::GlxPlatformDeferred(GlxPlatform& platform) :
@@ -216,6 +232,14 @@ GlxPlatform::GlxPlatform(btl::RunLoop& loop) :
 
         glXCreateContextAttribsARB = (glXCreateContextAttribsArbProc)
            glXGetProcAddressARB((GLubyte const*) "glXCreateContextAttribsARB");
+
+        char const* extensions = glXQueryExtensionsString(d()->dpy_,
+                DefaultScreen(d()->dpy_));
+        if (extensions && std::strstr(extensions, "GLX_OML_sync_control"))
+        {
+            d()->getMscRate_ = (glXGetMscRateOmlProc) glXGetProcAddressARB(
+                    (GLubyte const*) "glXGetMscRateOML");
+        }
 
         d()->configs_ = glXChooseFBConfig(d()->dpy_, DefaultScreen(d()->dpy_),
                 doubleBufferAttributes, &numReturned);
@@ -371,14 +395,43 @@ RenderContext GlxPlatform::makeRenderContext()
     return RenderContext(std::make_shared<GlxRenderContext>(*this));
 }
 
-PlatformBase::RunConfig GlxPlatform::runConfig()
+PlatformBase::DisplayTiming GlxPlatform::displayTiming()
 {
-    int const targetFps = 60;
+    auto now = std::chrono::steady_clock::now();
+    if (d()->getMscRate_
+            && (!d()->periodReadAt_
+                || now - *d()->periodReadAt_ >= kPeriodAge))
+    {
+        d()->periodReadAt_ = now;
 
-    RunConfig config;
-    config.frameStep = std::chrono::microseconds(1000000 / targetFps);
+        std::optional<std::chrono::microseconds> fastest;
+        auto lock = lockX();
+        for (auto const& weakWindow : d()->windows_)
+        {
+            auto window = weakWindow.lock();
+            if (!window)
+                continue;
 
-    return config;
+            int32_t numerator = 0;
+            int32_t denominator = 0;
+            if (d()->getMscRate_(d()->dpy_, window->getGlxWindowId(),
+                        &numerator, &denominator)
+                    && numerator > 0 && denominator > 0)
+            {
+                auto period = std::chrono::microseconds(
+                        int64_t(1000000) * denominator / numerator);
+                if (!fastest || period < *fastest)
+                    fastest = period;
+            }
+        }
+
+        d()->period_ = fastest.value_or(kDefaultPeriod);
+    }
+
+    DisplayTiming timing;
+    timing.period = d()->period_;
+
+    return timing;
 }
 
 btl::NativeHandle GlxPlatform::wakeSource()

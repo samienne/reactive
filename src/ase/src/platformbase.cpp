@@ -18,6 +18,20 @@ namespace ase
 namespace
 {
     constexpr std::chrono::microseconds kFenceRecheckInterval{ 1000 };
+
+    // The first point of the grid of `period` through `origin` after `t`.
+    std::chrono::steady_clock::time_point gridPointAfter(
+            std::chrono::steady_clock::time_point t,
+            std::chrono::steady_clock::time_point origin,
+            std::chrono::microseconds period)
+    {
+        auto offset = t - origin;
+        auto n = offset / period;
+        if (offset < offset.zero() && n * period != offset)
+            --n;
+
+        return origin + (n + 1) * period;
+    }
 } // namespace
 
 PlatformBase::PlatformBase(btl::RunLoop& loop) :
@@ -27,14 +41,9 @@ PlatformBase::PlatformBase(btl::RunLoop& loop) :
 
 void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
 {
-    RunConfig config = runConfig();
-
-    // Cadence frozen at startup; also read by earliestFrameTime().
-    frameStep_ = config.frameStep;
-
     std::chrono::steady_clock clock;
-    lastFrame_ = clock.now();
-    pausedAt_ = lastFrame_;
+    lastPresent_ = clock.now();
+    pausedAt_ = lastPresent_;
 
     std::chrono::microseconds frameTime{ 0 };
 
@@ -43,9 +52,28 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     // The pending tick's timer and wall-clock due time; unset while the
     // pending tick is a post.
     btl::RunLoop::Timer tickTimer;
-    std::optional<std::chrono::steady_clock::time_point> tickTimerDue;
+    std::optional<Clock::time_point> tickTimerDue;
 
     std::function<void(btl::RunLoop::Controller&)> tick;
+
+    auto armTick = [&tickScheduled, &tickTimer, &tickTimerDue, &tick, &clock](
+            btl::RunLoop::Controller& controller, Clock::time_point at)
+    {
+        tickScheduled = true;
+
+        auto now = clock.now();
+        if (at <= now)
+        {
+            tickTimer = btl::RunLoop::Timer();
+            tickTimerDue = std::nullopt;
+            controller.post(tick);
+            return;
+        }
+
+        tickTimer = controller.addTimer(
+                std::chrono::ceil<std::chrono::microseconds>(at - now), tick);
+        tickTimerDue = at;
+    };
 
     // Nothing wakes the loop when a fence signals, so while a window is held
     // back by its fences a timer polls them and wakes the loop, as a
@@ -66,32 +94,21 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
                 recheckFences);
     };
 
-    // A wake cuts a pending timer short, but never to sooner than frameStep
-    // after the last tick.
-    auto wakeTick = [this, &tickScheduled, &tickTimer, &tickTimerDue, &tick,
-            &clock](btl::RunLoop::Controller& controller)
+    // A wake cuts a pending timer short, but never to sooner than the
+    // earliest tick that can present after the last frame.
+    auto wakeTick = [this, &tickScheduled, &tickTimerDue, &clock, &armTick](
+            btl::RunLoop::Controller& controller)
     {
         if (tickScheduled && !tickTimerDue)
             return;
 
-        auto now = clock.now();
-
-        if (tickScheduled)
+        if (tickScheduled
+                && *tickTimerDue <= std::max(clock.now(), lastPresent_))
         {
-            auto paced = std::max(now, lastFrame_ + frameStep_);
-            if (*tickTimerDue <= paced)
-                return;
-
-            tickTimer = controller.addTimer(
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        paced - now),
-                    tick);
-            tickTimerDue = paced;
             return;
         }
 
-        tickScheduled = true;
-        controller.post(tick);
+        armTick(controller, lastPresent_);
     };
 
     // Between ticks the count only grows through a requestFrame(), which
@@ -112,9 +129,9 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         armFenceRecheck(controller);
     };
 
-    auto scheduleTick = [this, &tickScheduled, &tickTimer, &tickTimerDue, &tick,
-            &clock, &frameTime, &heldBack, &armFenceRecheck](
-            btl::RunLoop::Controller& controller)
+    auto scheduleTick = [this, &tickScheduled, &frameTime, &heldBack,
+            &armFenceRecheck, &armTick](btl::RunLoop::Controller& controller,
+            DisplayTiming const& timing)
     {
         // A window whose fence signals after this count is a drop the recheck
         // sees; one that signalled before it is renderable again and sets the
@@ -125,30 +142,21 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         if (tickScheduled)
             return;
 
-        // Wake when the earliest window that can render is next due, in the
-        // loop's quantized frame time. A saturated or quiesced window schedules
-        // nothing -- the fence recheck or a requestFrame() brings it back.
-        auto earliest = earliestFrameTime();
+        // Wake for the first present time at or after the earliest window
+        // that can render is next due. A saturated or quiesced window
+        // schedules nothing -- the fence recheck or a requestFrame() brings it
+        // back.
+        auto earliest = earliestFrameTime(timing.period);
         if (!earliest)
             return;
 
-        tickScheduled = true;
-
-        if (*earliest <= frameTime)
-        {
-            controller.post(tick);
-        }
-        else
-        {
-            auto delay = *earliest - frameTime;
-            tickTimer = controller.addTimer(delay, tick);
-            tickTimerDue = clock.now() + delay;
-        }
+        auto due = lastPresent_ + (*earliest - frameTime);
+        armTick(controller, tickTimeFor(due, timing));
     };
 
     // The one frame body: ticks and steps both advance the same frameTime.
     auto produceFrame = [this, &frameCallback, &frameTime](
-            std::chrono::microseconds dt)
+            std::chrono::microseconds dt, std::chrono::microseconds period)
     {
         frameTime += dt;
 
@@ -161,7 +169,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         }
 
         if (keepRunning)
-            renderDirtyWindows(frame);
+            renderDirtyWindows(frame, period);
 
         return keepRunning;
     };
@@ -170,6 +178,8 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
             &produceFrame, &scheduleTick](
             btl::RunLoop::Controller& controller)
     {
+        auto aimedAt = tickTimerDue;
+
         tickScheduled = false;
         tickTimer.detach();
         tickTimerDue = std::nullopt;
@@ -179,12 +189,21 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
 
         ZoneScopedN("frameTick");
 
-        auto thisFrame = clock.now();
-        auto dt = std::chrono::duration_cast<std::chrono::microseconds>(
-                thisFrame - lastFrame_);
-        lastFrame_ = thisFrame;
+        auto timing = displayTiming();
 
-        if (!produceFrame(dt))
+        // A timer aimed one period before a present time counts as on time
+        // up to half a period either side, which absorbs timer slack and
+        // vblank jitter.
+        auto now = clock.now();
+        if (aimedAt)
+            now = std::max(now, *aimedAt + timing.period / 2);
+
+        auto present = presentTime(now, timing);
+        auto dt = std::chrono::duration_cast<std::chrono::microseconds>(
+                present - lastPresent_);
+        lastPresent_ = present;
+
+        if (!produceFrame(dt, timing.period))
         {
             controller.stop();
             return;
@@ -193,7 +212,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         // Reschedule to the earliest window's next-frame time; a saturated
         // window instead resumes on the fence recheck, so the loop is never
         // blocked on backpressure.
-        scheduleTick(controller);
+        scheduleTick(controller, timing);
     };
 
     scheduleTick_ = [&wakeTick](btl::RunLoop::Controller& c)
@@ -206,10 +225,10 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     stepFrame_ = [this, &clock, &produceFrame](
             std::chrono::microseconds dt) -> bool
     {
-        lastFrame_ = clock.now();
-        pausedAt_ = lastFrame_;
+        lastPresent_ = clock.now();
+        pausedAt_ = lastPresent_;
 
-        return produceFrame(dt);
+        return produceFrame(dt, displayTiming().period);
     };
 
     btl::RunLoop::Source wakeSourceRegistration;
@@ -237,7 +256,8 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     stepFrame_ = nullptr;
 }
 
-void PlatformBase::renderDirtyWindows(Frame const& frame)
+void PlatformBase::renderDirtyWindows(Frame const& frame,
+        std::chrono::microseconds period)
 {
     ZoneScopedN("renderDirtyWindows");
 
@@ -253,7 +273,7 @@ void PlatformBase::renderDirtyWindows(Frame const& frame)
             auto due = window->nextFrameTime();
             if (due && *due <= frame.time && window->canAcquire())
             {
-                window->frame(windowFrame(*window, frame));
+                window->frame(windowFrame(*window, frame, period));
                 window->submitFrameFence();
             }
         }
@@ -263,7 +283,7 @@ void PlatformBase::renderDirtyWindows(Frame const& frame)
 }
 
 std::optional<std::chrono::microseconds>
-PlatformBase::earliestFrameTime()
+PlatformBase::earliestFrameTime(std::chrono::microseconds period)
 {
     std::optional<std::chrono::microseconds> earliest;
 
@@ -280,12 +300,12 @@ PlatformBase::earliestFrameTime()
                 {
                     // A live animation asks to render ASAP (onFrame returns 0);
                     // the platform, not the content, owns the pace, so hold the
-                    // next frame to at least frameStep after the last one rather
+                    // next frame to at least a period after the last one rather
                     // than free-running the loop. A longer requested delay
                     // (an idle window) is left alone.
                     auto last = window->lastFrameTime();
-                    if (last && *last + frameStep_ > *due)
-                        due = *last + frameStep_;
+                    if (last && *last + period > *due)
+                        due = *last + period;
 
                     if (!earliest || *due < *earliest)
                         earliest = due;
@@ -298,7 +318,7 @@ PlatformBase::earliestFrameTime()
 }
 
 Frame PlatformBase::windowFrame(WindowBase const& window,
-        Frame const& tick) const
+        Frame const& tick, std::chrono::microseconds period) const
 {
     auto last = window.lastFrameTime();
     if (!last)
@@ -306,7 +326,7 @@ Frame PlatformBase::windowFrame(WindowBase const& window,
 
     // However late the frame comes, asking for it by the next tick is enough.
     auto asked = window.askedFrameTime();
-    auto nextTick = *last + std::max(frameStep_, tick.dt);
+    auto nextTick = *last + std::max(period, tick.dt);
     bool continuous = asked && *asked <= nextTick;
 
     return Frame{ tick.time, tick.time - *last, continuous };
@@ -343,7 +363,7 @@ void PlatformBase::resumeFrames()
         return;
 
     // The paused interval is not frame time: shift the clock past it.
-    lastFrame_ += std::chrono::steady_clock::now() - pausedAt_;
+    lastPresent_ += std::chrono::steady_clock::now() - pausedAt_;
 
     requestFrame();
 }
@@ -371,9 +391,30 @@ btl::RunLoop& PlatformBase::runLoop()
     return loop_;
 }
 
-PlatformBase::RunConfig PlatformBase::runConfig()
+PlatformBase::DisplayTiming PlatformBase::displayTiming()
 {
-    return RunConfig{};
+    return DisplayTiming{};
+}
+
+PlatformBase::Clock::time_point PlatformBase::presentTime(Clock::time_point t,
+        DisplayTiming const& timing) const
+{
+    auto origin = timing.vblank.value_or(lastPresent_);
+    auto next = gridPointAfter(lastPresent_ + timing.period / 2, origin,
+            timing.period);
+
+    return std::max(next, gridPointAfter(t, origin, timing.period));
+}
+
+PlatformBase::Clock::time_point PlatformBase::tickTimeFor(Clock::time_point due,
+        DisplayTiming const& timing) const
+{
+    auto origin = timing.vblank.value_or(lastPresent_);
+    auto atOrAfterDue = gridPointAfter(due - Clock::duration(1), origin,
+            timing.period);
+
+    return presentTime(atOrAfterDue - Clock::duration(1), timing)
+        - timing.period;
 }
 
 btl::NativeHandle PlatformBase::wakeSource()

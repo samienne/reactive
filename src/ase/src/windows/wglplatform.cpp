@@ -21,12 +21,14 @@
 #include <btl/runloop.h>
 
 #include <windows.h>
+#include <dwmapi.h>
 
 #include <GL/gl.h>
 #include <GL/wglext.h>
 
 #include <shellscalingapi.h>
 
+#include <chrono>
 #include <unordered_map>
 #include <iostream>
 #include <queue>
@@ -48,6 +50,53 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 
     return DefWindowProc(hwnd, uMsg, wParam, lParam);
 }
+
+namespace
+{
+    constexpr std::chrono::seconds kFallbackPeriodAge{ 1 };
+
+    std::chrono::nanoseconds qpcToDuration(LONGLONG ticks, LONGLONG frequency)
+    {
+        return std::chrono::nanoseconds(ticks / frequency * 1000000000
+                + ticks % frequency * 1000000000 / frequency);
+    }
+
+    std::optional<DWORD> displayFrequency(wchar_t const* device)
+    {
+        DEVMODEW mode = {};
+        mode.dmSize = sizeof(mode);
+        if (!EnumDisplaySettingsW(device, ENUM_CURRENT_SETTINGS, &mode))
+            return std::nullopt;
+
+        // 0 and 1 stand for the hardware's default rate.
+        if (mode.dmDisplayFrequency <= 1)
+            return std::nullopt;
+
+        return mode.dmDisplayFrequency;
+    }
+
+    // The fastest refresh rate among the displays the windows are on, or the
+    // primary display's when no window has one.
+    std::optional<DWORD> fastestDisplayFrequency()
+    {
+        std::optional<DWORD> fastest;
+        for (auto const& [hwnd, window] : windows)
+        {
+            MONITORINFOEXW info = {};
+            info.cbSize = sizeof(info);
+            HMONITOR monitor = MonitorFromWindow(hwnd,
+                    MONITOR_DEFAULTTOPRIMARY);
+            if (!GetMonitorInfoW(monitor, &info))
+                continue;
+
+            auto frequency = displayFrequency(info.szDevice);
+            if (frequency && (!fastest || *frequency > *fastest))
+                fastest = frequency;
+        }
+
+        return fastest ? fastest : displayFrequency(nullptr);
+    }
+} // namespace
 
 HWND createDummyWindow()
 {
@@ -330,6 +379,45 @@ RenderContext WglPlatform::makeRenderContext()
 
     return RenderContext(std::make_shared<WglRenderContext>(*this,
                 fgContext, bgContext));
+}
+
+PlatformBase::DisplayTiming WglPlatform::displayTiming()
+{
+    DisplayTiming timing;
+
+    DWM_TIMING_INFO info = {};
+    info.cbSize = sizeof(info);
+    LARGE_INTEGER frequency;
+    LARGE_INTEGER counter;
+    if (SUCCEEDED(DwmGetCompositionTimingInfo(nullptr, &info))
+            && info.qpcRefreshPeriod > 0
+            && QueryPerformanceFrequency(&frequency)
+            && QueryPerformanceCounter(&counter))
+    {
+        auto now = std::chrono::steady_clock::now();
+        timing.period = std::chrono::duration_cast<std::chrono::microseconds>(
+                qpcToDuration(static_cast<LONGLONG>(info.qpcRefreshPeriod),
+                    frequency.QuadPart));
+        timing.vblank = now - qpcToDuration(counter.QuadPart
+                - static_cast<LONGLONG>(info.qpcVBlank), frequency.QuadPart);
+
+        if (timing.period.count() > 0)
+            return timing;
+    }
+
+    auto now = std::chrono::steady_clock::now();
+    if (!fallbackReadAt_ || now - *fallbackReadAt_ >= kFallbackPeriodAge)
+    {
+        fallbackReadAt_ = now;
+        auto rate = fastestDisplayFrequency();
+        fallbackPeriod_ = std::chrono::microseconds(
+                1000000 / rate.value_or(60));
+    }
+
+    timing.period = fallbackPeriod_;
+    timing.vblank = std::nullopt;
+
+    return timing;
 }
 
 btl::NativeHandle WglPlatform::wakeSource()

@@ -6,6 +6,7 @@
 
 #include <btl/runloop.h>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -25,13 +26,21 @@ namespace ase
                 bool headless) override;
         RenderContext makeRenderContext() override;
 
+        /**
+         * @brief Set the refresh period the frame times are paced to.
+         *
+         * Takes effect from the next tick; the default is 16667 us.
+         */
+        void setRefreshPeriod(std::chrono::microseconds period);
+
     protected:
         void handleEvents() override;
-        RunConfig runConfig() override;
+        DisplayTiming displayTiming() override;
         std::vector<std::weak_ptr<WindowBase>>& getRenderWindows() override;
 
     private:
         std::vector<std::weak_ptr<WindowBase>> renderWindows_;
+        std::chrono::microseconds period_{ 16667 };
     };
 
     /**

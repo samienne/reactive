@@ -49,7 +49,7 @@ namespace ase
 
     protected:
         void handleEvents() override;
-        RunConfig runConfig() override;
+        DisplayTiming displayTiming() override;
         btl::NativeHandle wakeSource() override;
         std::vector<std::weak_ptr<WindowBase>>& getRenderWindows() override;
 
