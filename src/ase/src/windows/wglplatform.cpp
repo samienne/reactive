@@ -171,23 +171,42 @@ bool WglPlatform::isBackgroundQueueEnabled() const
     return false;
 }
 
-HGLRC WglPlatform::createRawContext(int minor, int major)
+HGLRC WglPlatform::createRawContext(HGLRC shareContext)
 {
-    static const int attribs[] = {
-        WGL_CONTEXT_MAJOR_VERSION_ARB, minor,
-        WGL_CONTEXT_MINOR_VERSION_ARB, major,
-        NULL
+    int const attribs[] = {
+        WGL_CONTEXT_MAJOR_VERSION_ARB, 3,
+        WGL_CONTEXT_MINOR_VERSION_ARB, 3,
+        WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+        0
     };
 
     wglMakeCurrent(dummyDc_, dummyContext_);
-    HGLRC context = wglCreateContextAttribsARB_(dummyDc_, NULL, attribs);
+    HGLRC context = wglCreateContextAttribsARB_(dummyDc_, shareContext,
+            attribs);
 
     if (!context)
     {
-        auto error = getLastErrorString();
+        // Some drivers add an HRESULT facility to the ARB error codes.
+        DWORD const code = ::GetLastError() & 0xffff;
+        std::string error;
+        if (code == ERROR_INVALID_VERSION_ARB)
+        {
+            error = "the driver does not support OpenGL 3.3";
+        }
+        else if (code == ERROR_INVALID_PROFILE_ARB)
+        {
+            error = "the driver does not support the core profile";
+        }
+        else
+        {
+            error = getLastErrorString();
+        }
+
         wglMakeCurrent(nullptr, nullptr);
         std::cout << error << std::endl;
-        throw std::runtime_error("Unable to create context: " + error);
+        throw std::runtime_error(
+                "Unable to create an OpenGL 3.3 core profile context: "
+                + error);
     }
 
     wglMakeCurrent(nullptr, nullptr);
@@ -297,10 +316,17 @@ void WglPlatform::handleEvents()
 
 RenderContext WglPlatform::makeRenderContext()
 {
-    HGLRC fgContext = createRawContext(3, 0);
-    HGLRC bgContext = createRawContext(3, 0);
-
-    wglShareLists(bgContext, fgContext);
+    HGLRC fgContext = createRawContext(nullptr);
+    HGLRC bgContext = nullptr;
+    try
+    {
+        bgContext = createRawContext(fgContext);
+    }
+    catch (...)
+    {
+        wglDeleteContext(fgContext);
+        throw;
+    }
 
     return RenderContext(std::make_shared<WglRenderContext>(*this,
                 fgContext, bgContext));
