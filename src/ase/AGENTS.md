@@ -7,7 +7,8 @@ OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28); the per-window `dt`, continuity
 and uncapped `dt` note against `fe8460b5` (2026-12-03), its continuity rule
 against `f09efca8` (2026-12-03); the display timing and grid-aligned frame
-time note against `f09efca8` (2026-12-03).*
+time note against `f09efca8` (2026-12-03); the vblank wake, swap interval and
+tearing notes against `3151d97b` (2026-12-03).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -93,6 +94,16 @@ are in the top-level `docs/`.
   time (the earliest tick that can present after it), so the fence wakes cannot
   run an animating window past the cadence; after idle that time is past, so
   the first frame runs at once and presents at the next grid point.
+  A backend with vblank wakes (`hasVblankWakes`; today only WGL) replaces that
+  timer near the frame: a tick due within a period waits for the next wake,
+  which the backend delivers from any thread through `deliverVblank`, and
+  presents one period after it; a later tick sleeps on a timer until a period
+  before it. The loop arms the wakes (`setVblankWakes`) only while a tick waits
+  for one, and a backend that loses them returns false and calls
+  `requestFrame()`, which moves the waiting tick to the timer. The WGL waiter
+  (`src/windows/wglvblankwaiter.cpp`) is a thread that only posts: the
+  compositor clock, else `IDXGIOutput::WaitForVBlank`, both loaded at runtime;
+  three failed or early wakes in a row mark it lost until `WM_DISPLAYCHANGE`.
   Nothing wakes the loop when a fence signals: while a window wants a frame but
   has no free slot, a `kFenceRecheckInterval` (1 ms) timer recounts such windows
   and wakes the loop when the count drops; it is not armed otherwise. So a frame
@@ -132,8 +143,8 @@ are in the top-level `docs/`.
   `PlatformBase` (`include/ase/platformbase.h`, `src/platformbase.cpp`), which
   owns the injected `loop_`, the shared frame-loop body, the pause/step state, and
   the loop-contract *protected* virtuals a backend fills in (`handleEvents`,
-  `displayTiming`, `wakeSource`, `getRenderWindows`) — none of which are on the
-  public interface.
+  `displayTiming`, `hasVblankWakes`/`setVblankWakes`, `wakeSource`,
+  `getRenderWindows`) — none of which are on the public interface.
 - **`WindowImpl` is a pure interface; `WindowBase` holds the shared guts.**
   `WindowImpl` (`include/ase/windowimpl.h`) is only the public window virtuals
   plus the `getImplOfType` type-erasure plumbing. Every backend window instead
@@ -242,6 +253,13 @@ are in the top-level `docs/`.
   (`ASE_HAVE_XCURSOR`), falling back to `XCreateFontCursor`; `hidden` is a
   blank 1x1 pixmap cursor. Cursors are cached per window and freed in
   `destroy()`.
+- **The swap interval is per window and set on the render thread.** WGL's
+  present task sets it just before the swap (making the context current on
+  the window) only when it changes: 0 while the vblank waiter is available, 1
+  otherwise, -1 when the window allows tearing (`Window::setTearingAllowed`,
+  off by default, stored in `WindowBase`) and `WGL_EXT_swap_control_tear`
+  exists. GLX does the same with 1 or -1 under the X lock. Nothing else may
+  call `wglSwapIntervalEXT`/`glXSwapIntervalEXT`.
 - **Pixel readback is a render command, not a window feature.**
   `CommandBuffer::pushReadback` (`ReadbackCommand` in `rendercommand.h`) reads a
   framebuffer's whole colour FIFO behind the commands before it. Like every

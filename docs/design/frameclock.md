@@ -8,7 +8,7 @@
 > (2026-07-29). The frame contract, desktop pacing and the cut were revised on
 > 2026-12-03 and are ahead of the code; [Implemented today and
 > planned](#implemented-today-and-planned) says which parts exist, and its
-> claims about today's code were checked against `f09efca8` (2026-12-03).
+> claims about today's code were checked against `3151d97b` (2026-12-03).
 
 ## Why
 
@@ -201,8 +201,7 @@ The compositor clock is loaded from `dcomp.dll` at runtime, with
 `IDXGIOutput::WaitForVBlank` as fallback, so the build does not require Windows
 11. Both block, so they run on a waiter thread that stamps the wake time, keeps
 it in a one-slot mailbox and `post`s to the loop only when no post is pending.
-While no frame is wanted the thread blocks on an "armed" event (with the
-compositor clock that event rides in the same wait). A wait returning much
+While no frame is wanted the thread blocks on an "armed" event. A wait returning much
 sooner than half a period (display off, device removed) counts as no vsync;
 after a few in a row the platform falls back to the timer until the next
 display change.
@@ -212,7 +211,7 @@ display change.
 | `DCompositionWaitForCompositorClock` | wake per compositor frame; frame id, time, period via statistics | primary (Windows 11, build 22000) |
 | `IDXGIOutput::WaitForVBlank` | wake per vblank, per output | fallback (DXGI 1.0) |
 | timer + `DwmGetCompositionTimingInfo` | period and vblank phase | last fallback |
-| blocking `SwapBuffers` at interval -1 | implicit alignment, blocks the GL thread | today |
+| blocking `SwapBuffers` at interval -1 | implicit alignment, blocks the GL thread | replaced |
 | `D3DKMTWaitForVerticalBlankEvent` | as `WaitForVBlank` | rejected |
 | `DwmFlush` | nothing | rejected |
 | DXGI frame-latency waitable | a "start the next frame" slot | rejected for WGL |
@@ -467,16 +466,32 @@ once a second, then 60 Hz. GLX reads `glXGetMscRateOML` for each window at most
 once a second under the X lock and takes the fastest, else 60 Hz, with no
 phase. The dummy platform has a fixed period and an optional vblank that a test
 can set.
+Stage 3: `PlatformBase` takes vblank wakes through the private hook above
+(whether the backend has them, arm and disarm, deliver a wake from any
+thread). While a backend has them, a tick due within a period waits for the
+next wake and presents a period after it, a later one sleeps on a timer until a
+period before it, and a wake ticks once its present time reaches the earliest
+due window, up to half a period early. The wakes are armed only while a tick
+waits for one, including while a window waits for a fence slot; a pause
+disarms them on the next wake. WGL runs the waiter thread: the compositor
+clock from `dcomp.dll`, waited on with no extra handles so a tick is its only
+success, else `WaitForVBlank` on the primary output, both loaded at runtime.
+Disarmed, the thread blocks on an event. Three failed or early wakes in a row
+mark it lost: it wakes the loop, which moves a waiting tick to the timer, and
+it waits for `WM_DISPLAYCHANGE` to try again. WGL swaps at interval 0 while the
+waiter is available and 1 otherwise, set per window on the render thread
+before its swap. The `ase` window has a tearing preference, off by default
+and not exposed in `bqui`; WGL and GLX turn it into interval -1 where
+`EXT_swap_control_tear` exists. GLX swaps at interval 1 otherwise, since it has
+no wakes yet. The dummy platform can simulate wakes for tests.
 
-**Not implemented:** vblank wakes; the timer fallback is the only pacing, and
-the only real vblank alignment is the blocking swap at interval -1 on the GL
-dispatcher. No backend predicts `P` beyond the grid. The `ase` window has no
-tearing preference. Minimised windows are neither detected nor skipped, and
-`bqui::Window` reports no state.
+**Not implemented:** vblank wakes on X11. No backend predicts `P` beyond the
+grid. Minimised windows are neither detected nor skipped, and `bqui::Window`
+reports no state.
 
-**Stages.** Each is separately mergeable. Stages 1 and 2 (above) are done; 2 is
-checked on CI for the dummy path only. The WGL path builds but has not yet been
-run windowed; the GLX path is unverified even as a compile. Stages 3-5 are
+**Stages.** Each is separately mergeable. Stages 1-3 (above) are done; 2 and 3
+are checked on CI for the dummy path only. The WGL paths build but have not yet
+been run windowed; the GLX path is unverified even as a compile. Stages 3-5 are
 platform-internal; stage 6 adds the suspended signal to `bqui::Window` and
 clears the continuity flag across a cut.
 
