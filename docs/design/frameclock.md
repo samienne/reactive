@@ -65,8 +65,8 @@ intent against reality instead of assuming it can conjure OS windows.
    multiple of the refresh period. Quantising on desktop is not a mode; it
    follows from which estimate the platform has.
 3. **`dt` counts from the window's own last frame.** A window's `Frame::dt` is
-   its frame time minus the time of its previous frame, so a window that sat
-   out ticks gets the whole gap (except across a cut, below). The `dt` of the
+   its frame time minus the time of its previous frame. It includes any gap:
+   ticks the window sat out, idle time, and a cut. The `dt` of the
    `Platform::run` callback counts from the previous tick.
 4. **The frame timeline is monotonic and excludes pauses.** Time never goes
    backwards. A paused interval is not frame time; a step advances time by
@@ -356,34 +356,40 @@ title, `onClose` and `close`, and no state (`src/bqui/include/bqui/window.h`).
   (pause a video, stop polling).
 - (c) **Both.**
 
-**Recommendation: (c), with a flag on the frame.**
+**Recommendation: (c), with the frame saying whether it is continuous.**
 
 1. A window that is cut is skipped by the scheduler and by rendering, and does
    not count as wanting frames. So when every window is cut the loop idles.
-2. The cut is excluded from that window's `dt` (option a), and the frame says
-   so: the frame info carries a flag telling whether this frame continues the
-   window's previous one or follows a cut. A frame is not continuous when its
-   `dt` does not cover the time since the previous frame: the window's first
-   frame, the first frame after a suspend, and a frame for which the platform
-   dropped a stall. An idle gap between requested frames is counted in `dt`
-   (rule 3) and stays continuous. A consumer that integrates `dt` can then
-   restart instead of stepping across the cut.
-3. While **every** window is cut, app time stops: the interval is treated like
-   a pause, not frame time, and the first tick after it gets one period. Today's
-   cap already drops all but four frame steps; this makes it exact. While only
-   **one of several** windows is cut, the timeline runs on for the others and
-   the cut window resumes at the current time.
-4. The platform reports suspend and resume per window, as it reports close;
+2. The frame info carries three things: the intended present time, `dt` since
+   the window's last frame, and whether the frame is **continuous**. `dt`
+   always includes the gap; nothing is dropped from it for a cut.
+3. A frame is continuous when the window is being rendered constantly: the
+   frame was asked for during the previous frame's callback, for the next
+   frame, and the window was not cut in between. It is not continuous after
+   any idle time (the previous callback did not ask for the next frame), after
+   a suspend (minimised, backgrounded), and for the window's first frame. A
+   consumer that integrates `dt` restarts on a frame that is not continuous
+   instead of stepping across the gap.
+4. The timeline does not stop for a cut. It runs on while every window is cut,
+   as it does while the app idles, and a window resumes at the current time. A
+   pause token still excludes its interval (rule 4); that is a deliberate
+   control, not a cut.
+5. The platform reports suspend and resume per window, as it reports close;
    `bqui::Window` exposes it as a `bool` signal. The change is delivered on the
    app context in a tick of its own, which runs even when no window renders.
-5. Sources: Windows `WM_SIZE` with `SIZE_MINIMIZED` / `SIZE_RESTORED`
+6. Sources: Windows `WM_SIZE` with `SIZE_MINIMIZED` / `SIZE_RESTORED`
    (https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-size ); X11
    `UnmapNotify` / `MapNotify`, since iconifying unmaps a window (unverified
    across window managers); on mobile the surface detaching and reattaching.
    Occlusion is left for later.
 
+Open within this proposal: the platform's stall cap (rule 4) drops time when a
+frame overruns by more than a few periods. With an honest `dt` and the flag the
+cap may no longer be needed; until that is decided, a frame that had time
+dropped is not continuous.
+
 The mobile case is the same mechanism: a backgrounded app has every window cut,
-so its app time stops and each window reports suspended, then resumed.
+so the loop idles and each window reports suspended, then resumed.
 
 ## Per-window independence
 
