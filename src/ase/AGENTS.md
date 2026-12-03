@@ -8,7 +8,7 @@ pause note against `b2a9a4aa` (2026-11-28); the per-window `dt`, continuity
 and uncapped `dt` note against `fe8460b5` (2026-12-03), its continuity rule
 against `f09efca8` (2026-12-03); the display timing and grid-aligned frame
 time note against `f09efca8` (2026-12-03); the vblank wake, swap interval and
-tearing notes against `NEWCODE` (2026-12-03).*
+tearing notes against `f7c9f327` (2026-12-03).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
