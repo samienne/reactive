@@ -116,6 +116,11 @@ void Window::requestFrame()
     d()->requestFrame();
 }
 
+bool Window::isSuspended() const
+{
+    return d()->isSuspended();
+}
+
 PresentStatus Window::present()
 {
     return d()->present();
@@ -135,6 +140,11 @@ void Window::setFrameCallback(
 void Window::setCloseCallback(std::function<void()> func)
 {
     d()->setCloseCallback(std::move(func));
+}
+
+void Window::setSuspendedCallback(std::function<void(bool)> func)
+{
+    d()->setSuspendedCallback(std::move(func));
 }
 
 void Window::setResizeCallback(std::function<void()> func)

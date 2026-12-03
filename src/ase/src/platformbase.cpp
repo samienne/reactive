@@ -424,7 +424,10 @@ void PlatformBase::renderDirtyWindows(Frame const& frame,
             // saturated one is skipped without blocking, and the fence recheck
             // wakes the loop to retry it.
             auto due = window->nextFrameTime();
-            if (due && *due <= frame.time && window->canAcquire())
+            if (due
+                    && *due <= frame.time
+                    && !window->isSuspended()
+                    && window->canAcquire())
             {
                 window->frame(windowFrame(*window, frame, period));
                 window->submitFrameFence();
@@ -446,7 +449,7 @@ PlatformBase::earliestFrameTime(std::chrono::microseconds period)
         {
             // Only a window that can render now sets the cadence; a saturated
             // one waits for the fence recheck, not a timer.
-            if (window->canAcquire())
+            if (!window->isSuspended() && window->canAcquire())
             {
                 auto due = window->nextFrameTime();
                 if (due)
@@ -492,8 +495,13 @@ std::size_t PlatformBase::countHeldBackWindows()
     for (auto& weakWindow : getRenderWindows())
     {
         auto window = weakWindow.lock();
-        if (window && window->nextFrameTime() && !window->canAcquire())
+        if (window
+                && window->nextFrameTime()
+                && !window->isSuspended()
+                && !window->canAcquire())
+        {
             ++count;
+        }
     }
 
     return count;

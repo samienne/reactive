@@ -78,6 +78,8 @@ namespace ase
 
         virtual void requestFrame() = 0;
 
+        virtual bool isSuspended() const = 0;
+
         /** @brief Present this surface's finished frame.
          *
          * Returns immediately; a surface with nothing to swap (offscreen)
@@ -89,6 +91,8 @@ namespace ase
                 std::function<std::optional<std::chrono::microseconds>(
                     Frame const&)>) = 0;
         virtual void setCloseCallback(std::function<void()> func) = 0;
+        virtual void setSuspendedCallback(
+                std::function<void(bool)> func) = 0;
         virtual void setResizeCallback(std::function<void()> func) = 0;
         virtual void setButtonCallback(
                 std::function<void(PointerButtonEvent const&)> cb) = 0;

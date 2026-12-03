@@ -38,6 +38,7 @@ namespace ase
                 std::function<std::optional<std::chrono::microseconds>(
                     Frame const&)> cb) override;
         void setCloseCallback(std::function<void()> func) override;
+        void setSuspendedCallback(std::function<void(bool)> func) override;
         void setResizeCallback(std::function<void()> func) override;
         void setButtonCallback(
                 std::function<void(PointerButtonEvent const&)> cb) override;
@@ -69,6 +70,8 @@ namespace ase
         Vector2i getSize() const override;
         float getScalingFactor() const override;
 
+        bool isSuspended() const override;
+
     protected:
         /** @brief Bind the window to the render context it renders and presents
          * through, and size its `GenericWindow`.
@@ -77,6 +80,13 @@ namespace ase
          * with its initial size and scaling factor.
          */
         WindowBase(RenderContext& context, Vector2i size, float scalingFactor);
+
+        /**
+         * @brief Report whether the window can be presented.
+         *
+         * Loop thread only. A resume requests a frame.
+         */
+        void setSuspended(bool value);
 
         GenericWindow genericWindow_;
 

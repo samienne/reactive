@@ -719,7 +719,16 @@ LRESULT WglWindow::handleWindowsEvent(HWND hwnd, UINT uMsg, WPARAM wParam,
         }
 
         case WM_SIZE:
+            // A minimised window's client area is empty; keep the size it had.
+            if (wParam == SIZE_MINIMIZED)
+            {
+                setSuspended(true);
+                break;
+            }
+
             syncClientArea(hwnd_, genericWindow_, pixelSize_);
+            if (wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED)
+                setSuspended(false);
             break;
 
         case WM_SETCURSOR:

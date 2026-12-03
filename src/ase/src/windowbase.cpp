@@ -89,6 +89,22 @@ bool WindowBase::isTearingAllowed() const
     return tearingAllowed_;
 }
 
+bool WindowBase::isSuspended() const
+{
+    return genericWindow_.isSuspended();
+}
+
+void WindowBase::setSuspended(bool value)
+{
+    if (genericWindow_.isSuspended() == value)
+        return;
+
+    genericWindow_.setSuspended(value);
+
+    if (!value)
+        requestFrame();
+}
+
 Vector2i WindowBase::getSize() const
 {
     return genericWindow_.getSize();
@@ -109,6 +125,11 @@ void WindowBase::setFrameCallback(
 void WindowBase::setCloseCallback(std::function<void()> func)
 {
     genericWindow_.setCloseCallback(std::move(func));
+}
+
+void WindowBase::setSuspendedCallback(std::function<void(bool)> func)
+{
+    genericWindow_.setSuspendedCallback(std::move(func));
 }
 
 void WindowBase::setResizeCallback(std::function<void()> func)

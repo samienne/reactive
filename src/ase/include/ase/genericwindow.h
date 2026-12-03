@@ -60,6 +60,17 @@ namespace ase
         /** @brief The only member callable off the loop thread. */
         void requestFrame();
 
+        /** @brief Whether the window cannot be presented now. */
+        bool isSuspended() const;
+
+        /**
+         * @brief Record whether the window can be presented, running the
+         * suspended callback on a change.
+         *
+         * A change makes the next frame not continuous.
+         */
+        void setSuspended(bool value);
+
         void setFrameCallback(
                 std::function<std::optional<std::chrono::microseconds>(
                     Frame const&)> callback);
@@ -80,6 +91,7 @@ namespace ase
         void injectTextEvent(std::string text);
 
         void setCloseCallback(std::function<void()> func);
+        void setSuspendedCallback(std::function<void(bool)> func);
         void setResizeCallback(std::function<void()> func);
         void setButtonCallback(
                 std::function<void(PointerButtonEvent const&)> cb);
@@ -95,6 +107,7 @@ namespace ase
         std::function<std::optional<std::chrono::microseconds>(Frame const&)>
             frameCallback_;
         std::function<void()> closeCallback_;
+        std::function<void(bool)> suspendedCallback_;
         std::function<void()> resizeCallback_;
         std::function<void()> redrawCallback_;
         std::function<void(PointerButtonEvent const& e)> buttonCallback_;
@@ -116,6 +129,7 @@ namespace ase
         std::optional<std::chrono::microseconds> lastFrameTime_;
         std::optional<std::chrono::microseconds> askedFrameTime_;
         bool hover_ = false;
+        bool suspended_ = false;
 
         std::array<bool, 15> buttonPressedState_ = { {
             false, false, false, false,

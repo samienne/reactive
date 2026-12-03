@@ -446,9 +446,16 @@ void GlxWindow::handleEvent(_XEvent const& e)
 
         break;
     }
+    case UnmapNotify:
+        if (event.xunmap.window == xWin_)
+            setSuspended(true);
+        break;
+    case MapNotify:
+        if (event.xmap.window == xWin_)
+            setSuspended(false);
+        break;
     case PropertyNotify:
     case ReparentNotify:
-    case MapNotify:
         break;
     case EnterNotify:
     {

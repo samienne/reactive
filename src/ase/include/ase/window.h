@@ -119,6 +119,14 @@ namespace ase
          */
         void requestFrame();
 
+        /**
+         * @brief Whether the window cannot be presented, as while minimised.
+         *
+         * Loop thread only. A suspended window gets no frames; when it
+         * resumes it gets one at once, which is not continuous.
+         */
+        bool isSuspended() const;
+
         /** @brief Present this window's finished frame.
          *
          * Returns immediately; GL always reports `Ok`.
@@ -129,6 +137,15 @@ namespace ase
                 std::function<std::optional<std::chrono::microseconds>(
                     Frame const&)> func);
         void setCloseCallback(std::function<void()> func);
+
+        /**
+         * @brief Set the callback run with the new state when the window is
+         * suspended or resumed.
+         *
+         * Runs on the loop thread.
+         */
+        void setSuspendedCallback(std::function<void(bool)> func);
+
         void setResizeCallback(std::function<void()> func);
         void setButtonCallback(
                 std::function<void(PointerButtonEvent const&)> cb);

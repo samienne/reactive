@@ -108,6 +108,23 @@ void GenericWindow::requestFrame()
     frameRequested_.store(true);
 }
 
+bool GenericWindow::isSuspended() const
+{
+    return suspended_;
+}
+
+void GenericWindow::setSuspended(bool value)
+{
+    if (suspended_ == value)
+        return;
+
+    suspended_ = value;
+    askedFrameTime_ = std::nullopt;
+
+    if (suspendedCallback_)
+        suspendedCallback_(value);
+}
+
 void GenericWindow::setFrameCallback(
         std::function<std::optional<std::chrono::microseconds>(
             Frame const&)> callback)
@@ -220,6 +237,11 @@ void GenericWindow::injectTextEvent(std::string text)
 void GenericWindow::setCloseCallback(std::function<void()> func)
 {
     closeCallback_ = std::move(func);
+}
+
+void GenericWindow::setSuspendedCallback(std::function<void(bool)> func)
+{
+    suspendedCallback_ = std::move(func);
 }
 
 void GenericWindow::setResizeCallback(std::function<void()> func)
