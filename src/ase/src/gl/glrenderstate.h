@@ -7,7 +7,10 @@
 
 #include "systemgl.h"
 
+#include <btl/uniqueid.h>
+
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ase
@@ -62,14 +65,14 @@ namespace ase
         Vector2i viewportSize_ = Vector2i(0, 0);
         GlBaseFramebuffer const* boundFramebuffer_ = nullptr;
         GLuint vertexArrayObject_ = 0;
-        GLuint boundProgram_ = 0;
-        GLuint boundVbo_ = 0;
-        GLuint boundIbo_ = 0;
+        std::optional<btl::UniqueId> boundProgram_;
+        std::optional<btl::UniqueId> boundVbo_;
+        std::optional<btl::UniqueId> boundIbo_;
         GLenum srcFactor_ = GL_ONE;
         GLenum dstFactor_ = GL_ZERO;
         GlUniformSet const* boundUniformSet_ = nullptr;
         std::vector<GLint> activeAttribs_;
-        std::vector<GLuint> activeTextures_;
+        std::vector<std::optional<btl::UniqueId>> activeTextures_;
         bool enableDepthWrite_ = true;
         bool blendEnabled_ = false;
     };

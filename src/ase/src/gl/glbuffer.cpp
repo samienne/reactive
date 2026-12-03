@@ -14,7 +14,8 @@ namespace ase
 GlBuffer::GlBuffer(GlRenderContext& context, GLenum bufferType) :
     context_(context),
     bufferType_(bufferType),
-    buffer_(0)
+    buffer_(0),
+    id_()
 {
 }
 
@@ -34,6 +35,8 @@ void GlBuffer::setData(Dispatched, GlFunctions const& gl, void const* data,
 
         if (!buffer_)
             throw std::runtime_error("Unable to create GlBuffer");
+
+        id_ = btl::makeUniqueId();
     }
 
     gl.glBindBuffer(bufferType_, buffer_);
@@ -49,6 +52,11 @@ GLuint GlBuffer::getBuffer() const
     return buffer_;
 }
 
+std::optional<btl::UniqueId> GlBuffer::getGlObjectId() const
+{
+    return id_;
+}
+
 GLenum GlBuffer::getBufferType() const
 {
     return bufferType_;
@@ -60,6 +68,7 @@ void GlBuffer::destroy()
     {
         GLuint buffer = buffer_;
         buffer_ = 0;
+        id_.reset();
 
         context_.dispatchBg([buffer, validate=context_.isValidationEnabled()]
                 (Dispatched, GlFunctions const& gl)

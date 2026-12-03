@@ -2,7 +2,7 @@
 
 *Last verified against `a662f42` (2026-08-22); the pixel readback note against
 `5a26b28f` (2026-11-22); the fence and backpressure notes against `f1595378`
-(2026-11-22); the GL state cache note against `16185fb9` (2026-11-28); the
+(2026-11-22); the GL state cache note against `51acd0f9` (2026-12-03); the
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28).*
 
@@ -252,7 +252,11 @@ are in the top-level `docs/`.
   buffer `setData`) must update or invalidate the matching cache, or a later
   draw silently uses the wrong object. Upload commands reset the cache they
   touch, and an offscreen `GlFramebuffer::makeCurrent` that allocates its
-  targets drops the texture cache.
+  targets drops the texture cache. The cache compares `getGlObjectId()`, a
+  `btl::UniqueId` per GL object, not GL names: GL hands a deleted name to the
+  next object it creates, and deletes run on the transfer queue, which can be
+  another context sharing the names, so a name match can be a different
+  object. Key any newly cached object the same way.
 - **Framebuffer objects.** A backend builds its framebuffer objects from an
   `AttachmentFramebuffer` snapshot, cached in `FramebufferObjectCache`; a
   generation change means rebuild, and `sweep` runs on the thread that owns the

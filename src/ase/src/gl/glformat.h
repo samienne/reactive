@@ -24,9 +24,9 @@ namespace ase
         switch (format)
         {
             case FORMAT_SRGB:
-                return GL_SRGB;
+                return GL_SRGB8;
             case FORMAT_SRGBA:
-                return GL_SRGB_ALPHA;
+                return GL_SRGB8_ALPHA8;
             default:
                 return 0;
         }

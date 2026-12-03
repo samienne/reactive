@@ -86,23 +86,6 @@ namespace
         return d1.getZ() > d2.getZ();
     }
 
-    bool hasGlExtensions(GlFunctions const& gl, std::string const& name)
-    {
-        GLint extensionCount = 0;
-        glGetIntegerv(GL_NUM_EXTENSIONS, &extensionCount);
-
-        for (int i = 0; i < extensionCount; ++i)
-        {
-            if(strcmp(reinterpret_cast<char const*>(
-                            gl.glGetStringi(GL_EXTENSIONS, i)), name.c_str()) == 0)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     std::optional<ReadbackImage> readPixels(Vector2i size)
     {
         if (size[0] < 0 || size[1] < 0)
@@ -147,54 +130,10 @@ GlRenderState::GlRenderState(GlDispatchedContext& dispatcher) :
     dispatcher_(dispatcher),
     drain_(std::make_shared<FenceDrain>())
 {
-    dispatcher_.dispatch([](Dispatched, GlFunctions const& gl)
+    dispatcher_.dispatch([](Dispatched, GlFunctions const&)
     {
         glEnable(GL_DEPTH_TEST);
-
-        GLint srgbEnabled = 0;
-#ifdef GL_EXT_framebuffer_sRGB
-        if (hasGlExtensions(gl, "GL_ARB_framebuffer_sRGB"))
-        {
-            GLenum err;
-            glGetError();
-
-            glEnable(GL_FRAMEBUFFER_SRGB_EXT);
-            err = glGetError();
-            if (err == GL_NO_ERROR)
-            {
-                srgbEnabled = 1;
-            }
-            else
-            {
-                DBG("GlRenderContext: Unable to enable sRGB support: %1",
-                        glErrorToString(err));
-            }
-            /*
-            glGetIntegerv(GL_FRAMEBUFFER_SRGB_CAPABLE_EXT, &srgbEnabled);
-            err = glGetError();
-            if (false && err != GL_NO_ERROR)
-            {
-                DBG("GlRenderContext: failed to read sRGB status, disabling: %1",
-                        glErrorToString(err));
-                srgbEnabled = 0;
-            }
-            else
-                srgbEnabled = 1;
-
-            if (srgbEnabled)
-            {
-                glEnable(GL_FRAMEBUFFER_SRGB_EXT);
-                DBG("GlRenderContext: sRGB surfaces enabled.");
-            }
-            */
-        }
-        else
-        {
-            DBG("GlRenderContext: No GL_ARB_framebuffer_sRGB support available.");
-        }
-#endif
-        if (!srgbEnabled)
-            DBG("GlRenderContext: sRGB surfaces disabled");
+        glEnable(GL_FRAMEBUFFER_SRGB);
 
 #ifdef GLX_EXT_swap_control
         //glXSwapIntervalEXT(dpy, glxWin_, 1);
@@ -366,7 +305,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                     .setData(d, gl, uploadCommand.data, uploadCommand.usage)
                     ;
 
-                boundVbo_ = 0;
+                boundVbo_.reset();
             }
             else if (std::holds_alternative<IndexBuffer>(uploadCommand.target))
             {
@@ -377,7 +316,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                     .setData(d, gl, uploadCommand.data, uploadCommand.usage)
                     ;
 
-                boundIbo_ = 0;
+                boundIbo_.reset();
             }
             else if (std::holds_alternative<UniformBuffer>(uploadCommand.target))
             {
@@ -445,7 +384,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                     );
 
             if (!activeTextures_.empty())
-                activeTextures_[0] = glTexture.getGlObject();
+                activeTextures_[0] = glTexture.getGlObjectId();
 
             continue;
         }
@@ -469,6 +408,8 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
 
         GLuint vbo = 0;
         GLuint ibo = 0;
+        std::optional<btl::UniqueId> vboId;
+        std::optional<btl::UniqueId> iboId;
         size_t count = 0;
         GLenum mode;
 
@@ -479,6 +420,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         }
 
         vbo = vertexBuffer.getBuffer().getBuffer();
+        vboId = vertexBuffer.getBuffer().getGlObjectId();
         mode = primitiveToGl(pipeline.getVertexSpec().getPrimitiveType());
 
         if (command.getIndexBuffer().has_value())
@@ -487,6 +429,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                 ->getImpl<GlIndexBuffer>();
 
             ibo = ib.getBuffer().getBuffer();
+            iboId = ib.getBuffer().getGlObjectId();
             count = ib.getCount();
         }
         else
@@ -525,41 +468,39 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         }
 
         // Set Textures
-        int index = 0;
-        activeTextures_.reserve(textures.size());
-        auto k = activeTextures_.begin();
-        for (auto j = textures.begin(); j != textures.end(); ++j)
+        std::size_t unit = 0;
+        for (auto const& texture : textures)
         {
-            GLuint tex = j->getImpl<GlTexture>().getGlObject();
+            GlTexture const& glTexture = texture.getImpl<GlTexture>();
+            std::optional<btl::UniqueId> const texId =
+                glTexture.getGlObjectId();
 
-            if (k == activeTextures_.end() || *k != tex)
+            if (unit == activeTextures_.size()
+                    || activeTextures_[unit] != texId)
             {
-                if (k != activeTextures_.end() || tex)
+                gl.glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+                glBindTexture(GL_TEXTURE_2D, glTexture.getGlObject());
+
+                if (unit == activeTextures_.size())
                 {
-                    gl.glActiveTexture(GL_TEXTURE0 + index);
-
-                    glBindTexture(GL_TEXTURE_2D, tex);
+                    activeTextures_.push_back(texId);
                 }
-
-                if (k == activeTextures_.end())
-                    activeTextures_.push_back(tex);
                 else
                 {
-                    *k = tex;
-                    ++k;
+                    activeTextures_[unit] = texId;
                 }
             }
 
-            ++index;
+            ++unit;
         }
 
-        if (boundProgram_ != glProgram.getGlObject())
+        if (boundProgram_ != glProgram.getGlObjectId())
         {
             gl.glUseProgram(glProgram.getGlObject());
-            boundProgram_ = glProgram.getGlObject();
+            boundProgram_ = glProgram.getGlObjectId();
         }
 
-        if (boundVbo_ != vbo)
+        if (boundVbo_ != vboId)
         {
             gl.glBindBuffer(GL_ARRAY_BUFFER, vbo);
 
@@ -569,13 +510,13 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                         activeAttribs_);
             }
 
-            boundVbo_ = vbo;
+            boundVbo_ = vboId;
         }
 
-        if (boundIbo_ != ibo)
+        if (boundIbo_ != iboId)
         {
             gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
-            boundIbo_ = ibo;
+            boundIbo_ = iboId;
         }
 
         if (boundUniformSet_ != &uniformSet)
