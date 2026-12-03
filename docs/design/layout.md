@@ -1,6 +1,6 @@
 # Layout: the pure-solver model
 
-*Last verified against `83fbd6f4` (2026-10-11).*
+*Last verified against `30a6eea4` (2026-12-03).*
 
 How `bqui` sizes and places widgets. The code lives in
 `src/bqui/src/widget/constraintbox.*` (containers, fillers, the region solve),
