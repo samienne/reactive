@@ -356,12 +356,18 @@ title, `onClose` and `close`, and no state (`src/bqui/include/bqui/window.h`).
   (pause a video, stop polling).
 - (c) **Both.**
 
-**Recommendation: (c), without a flag on the frame.**
+**Recommendation: (c), with a flag on the frame.**
 
 1. A window that is cut is skipped by the scheduler and by rendering, and does
    not count as wanting frames. So when every window is cut the loop idles.
-2. The cut is excluded from that window's `dt` (option a). A flag on `Frame`
-   would say the same thing a second time; add one only if a consumer needs it.
+2. The cut is excluded from that window's `dt` (option a), and the frame says
+   so: the frame info carries a flag telling whether this frame continues the
+   window's previous one or follows a cut. A frame is not continuous when its
+   `dt` does not cover the time since the previous frame: the window's first
+   frame, the first frame after a suspend, and a frame for which the platform
+   dropped a stall. An idle gap between requested frames is counted in `dt`
+   (rule 3) and stays continuous. A consumer that integrates `dt` can then
+   restart instead of stepping across the cut.
 3. While **every** window is cut, app time stops: the interval is treated like
    a pause, not frame time, and the first tick after it gets one period. Today's
    cap already drops all but four frame steps; this makes it exact. While only
