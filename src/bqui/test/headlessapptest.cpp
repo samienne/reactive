@@ -128,6 +128,30 @@ namespace
         btl::RunLoop::Timer deadline_;
     };
 
+    // Runs `onWakesOn` on the loop thread each time the loop turns its
+    // vblank wakes on.
+    class WakeWatchingPlatform : public ase::DummyPlatform
+    {
+    public:
+        WakeWatchingPlatform(btl::RunLoop& loop,
+                std::function<void()> onWakesOn) :
+            DummyPlatform(loop),
+            onWakesOn_(std::move(onWakesOn))
+        {
+        }
+
+    protected:
+        void setVblankWakes(bool on) override
+        {
+            DummyPlatform::setVblankWakes(on);
+            if (on)
+                onWakesOn_();
+        }
+
+    private:
+        std::function<void()> onWakesOn_;
+    };
+
     void runScript(AnyWidget content,
             std::function<void(App&, ase::PauseToken&)> script)
     {
@@ -1077,22 +1101,45 @@ TEST(headlessApp, vblankWakesPaceAnAnimation)
 
 TEST(headlessApp, aVblankWakeTicksOnlyForAFrameThatReachesItsDueTime)
 {
+    // When the loop turns its wakes on, a period before the second frame's
+    // tick, it gets two at once: 0.4 periods after the vblank of the first
+    // frame's present and after the one following it. They snap back to
+    // those vblanks, so the first would present a period after the first
+    // frame, short of the window's due time. Being stamped rather than
+    // timed, they give the same frames however late the loop handles them,
+    // as long as it turns them on within a period of when it aimed to.
+    constexpr std::chrono::microseconds kPeriod{ 250000 };
+
     btl::RunLoop loop;
-    auto platform = ase::makeDummyPlatform(loop);
-    auto& dummy = platform.getImpl<ase::DummyPlatform>();
+    std::function<void()> deliverWakes;
+    ase::Platform platform(std::make_shared<WakeWatchingPlatform>(loop,
+                [&deliverWakes]()
+                {
+                    deliverWakes();
+                }));
+    auto& dummy = platform.getImpl<WakeWatchingPlatform>();
     auto context = platform.makeRenderContext();
     auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
 
-    // The wakes come 0.4 periods after the vblank grid and snap back to it,
-    // so the first wake's frame would present a period after the first
-    // frame, short of the window's due time.
-    constexpr std::chrono::microseconds kPeriod{ 40000 };
-    auto origin = Clock::now();
     dummy.setRefreshPeriod(kPeriod);
-    dummy.setVblank(origin);
+    dummy.setVblank(Clock::now());
     dummy.setVblankWakesEnabled(true);
 
-    LoopVblanks vblanks(loop, dummy, origin + kPeriod * 4 / 10, kPeriod);
+    std::vector<Clock::time_point> wakes;
+    deliverWakes = [&]()
+    {
+        if (!wakes.empty())
+            return;
+
+        auto vblank = dummy.lastPresentTime();
+        wakes.push_back(vblank + kPeriod * 4 / 10);
+        wakes.push_back(vblank + kPeriod * 14 / 10);
+        dummy.vblank(wakes[0]);
+        loop.post([&](btl::RunLoop::Controller&)
+                {
+                    dummy.vblank(wakes[1]);
+                });
+    };
 
     std::vector<std::chrono::microseconds> frames;
     window.setFrameCallback([&](ase::Frame const& frame)
@@ -1108,20 +1155,18 @@ TEST(headlessApp, aVblankWakeTicksOnlyForAFrameThatReachesItsDueTime)
 
     std::vector<std::chrono::microseconds> ticks;
     std::optional<Clock::time_point> present;
-    std::optional<Clock::time_point> wake;
     platform.run([&](ase::Frame const& frame)
             {
                 ticks.push_back(frame.time);
                 present = dummy.lastPresentTime();
-                wake = vblanks.lastWake();
                 return true;
             });
 
+    ASSERT_EQ(2u, wakes.size());
     ASSERT_EQ(2u, ticks.size());
     ASSERT_EQ(2u, frames.size());
     EXPECT_EQ(2 * kPeriod, frames[1] - frames[0]);
-    ASSERT_TRUE(wake.has_value());
-    EXPECT_EQ(*wake - kPeriod * 4 / 10 + kPeriod, *present);
+    EXPECT_EQ(wakes[1] - kPeriod * 4 / 10 + kPeriod, *present);
 }
 
 TEST(headlessApp, aLateVblankWakeGivesOneFramePerVblank)
