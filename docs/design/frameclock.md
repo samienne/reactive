@@ -8,7 +8,7 @@
 > (2026-07-29). The frame contract, desktop pacing and the cut were revised on
 > 2026-12-03 and are ahead of the code; [Implemented today and
 > planned](#implemented-today-and-planned) says which parts exist, and its
-> claims about today's code were checked against `e509460f` (2026-12-03).
+> claims about today's code were checked against `a1e249c7` (2026-12-03).
 
 ## Why
 
@@ -61,10 +61,13 @@ intent against reality instead of assuming it can conjure OS windows.
 2. **A frame's time is its intended present time.** `Frame::time` is the time
    at which the platform intends the frame to reach the display, on the frame
    timeline. The platform uses the best estimate it has: where the OS predicts
-   the present time (iOS, Android) it passes that prediction unquantised; on
-   desktop its estimate is the display's vblank grid, so `dt` is a whole
-   multiple of the refresh period. Quantising on desktop is not a mode; it
-   follows from which estimate the platform has.
+   the present time (iOS, Android) it passes that prediction unquantised;
+   where it knows only the display's refresh grid (Windows, X11, Wayland from
+   presentation feedback) its estimate lies on that grid, so `dt` is a whole
+   multiple of the refresh period while the rate is fixed. A window that tears
+   presents as soon as its frame is ready, so that is its estimate and its
+   `dt` is off the grid. Quantising is not a mode; it follows from which
+   estimate the platform has.
 3. **`dt` counts from the window's own last frame.** A window's `Frame::dt` is
    its frame time minus the time of its previous frame. It includes any gap:
    ticks the window sat out, idle time, and a cut. The frame also says
@@ -112,19 +115,24 @@ Vsync is a platform source that rides on the `RunLoop` (see
 [`runloop.md`](runloop.md)): its callback runs on the loop thread and the idle
 loop blocks on it alongside everything else. Two things make it special:
 
-1. **It is per display.** The platform maps windows to displays and paces each
-   window to its display (through the main display and a divisor, above).
+1. **It is per display**, or per surface where the platform paces surfaces
+   (Wayland frame callbacks). The platform maps windows to displays and paces
+   each window to its display (through the main display and a divisor,
+   above).
 2. **It is armed only while a frame is pending.** Unlike a socket ("ready when
    data arrives"), a vblank wake is only wanted when a frame is pending.
    The platform arms it while any window has a frame pending; after a frame
    renders with nothing more wanted, it disarms and the loop stops waking on
    it. That arm/disarm *is* the on-demand
-   mechanism.
+   mechanism. Where a wake can only be requested together with a commit
+   (Wayland), arming rides the frame's own present and a timer on the known
+   grid covers the gaps.
 
 | platform | pacing source |
 |---|---|
 | Windows | the Windows 11 compositor clock, loaded at runtime, on a waiter thread that posts to the loop; `IDXGIOutput::WaitForVBlank` on that thread where it is missing; a timer on the vblank grid below that |
 | X11 | X Present `PresentNotifyMSC` events on the X connection fd (no thread); a timer at the display rate where X Present is missing |
+| Wayland (future) | `wl_surface.frame` callbacks on the display fd, with `wp_presentation` feedback for the grid; a grid timer as backstop |
 | dummy | a timer at a fixed 16667 us period |
 | iOS / Android / web | a **native callback** (`CADisplayLink` / `AChoreographer` / `requestAnimationFrame`) that `post`s into the adapter loop |
 
@@ -161,12 +169,31 @@ one-timeline invariant holds.
 
 **Swap interval:** 0 while a real vblank wait paces the loop, since a blocking
 swap there is redundant and stalls the shared GL dispatcher (and, on GLX, holds
-the X lock against event handling); -1 (adaptive vsync,
-https://registry.khronos.org/OpenGL/extensions/EXT/GLX_EXT_swap_control_tear.txt )
-on the timer fallback, where the swap is the only real alignment, and for
-fullscreen windows. That windowed content does not tear at interval 0 under a
-compositor is unverified for independent flip and unredirected fullscreen,
-which is why fullscreen keeps -1.
+the X lock against event handling); 1 on the timer fallback, where the swap is
+the only real alignment. The tearing variant, -1 (adaptive vsync,
+https://registry.khronos.org/OpenGL/extensions/EXT/GLX_EXT_swap_control_tear.txt ),
+is used only for a window that allows tearing (below). That windowed content
+does not tear at interval 0 under a compositor is unverified for independent
+flip and unredirected fullscreen. Where a blocking swap can block indefinitely
+(Wayland, a hidden surface), the interval is 0 everywhere, fullscreen
+included, and the platform never swaps a surface before its frame callback
+has arrived. Unverified: whether Mesa's EGL turns interval 0 into the `async`
+tearing hint; if it does, the Wayland backend keeps the hint at `vsync`
+unless the window allows tearing.
+
+**Tearing is a per-window preference** of the `ase` window, not a consequence
+of the swap interval; `bqui` does not expose it for now. It can be changed at
+any time after the window is created, and the platform applies it from the
+next frame. It is a preference, not a guarantee: whether a frame tears depends
+on the platform, the compositor's settings and whether the window is
+fullscreen. How each backend allows it (unverified):
+
+| backend | allowing tearing |
+|---|---|
+| WGL | `wglSwapIntervalEXT(-1)` (adaptive), at any time |
+| GLX | `glXSwapIntervalEXT(-1)` with `GLX_EXT_swap_control_tear` |
+| Wayland (future) | the `wp_tearing_control_v1` presentation hint, applied with the next commit |
+| Vulkan (future) | the present mode: swapchain recreation, or `VK_EXT_swapchain_maintenance1` |
 
 ### Windows
 
@@ -362,15 +389,18 @@ across it.
    frame was asked for during the previous frame's callback, for the next
    frame, and the window was not cut in between. It is not continuous after
    any idle time (the previous callback did not ask for the next frame), after
-   a suspend (minimised, backgrounded), and for the window's first frame. A
+   a suspend (minimised, backgrounded) or after the platform withheld frames
+   from the window, and for the window's first frame. A
    consumer that integrates `dt` restarts on a frame that is not continuous
    instead of stepping across the gap.
 4. The timeline does not stop for a cut. It runs on while every window is cut,
    as it does while the app idles, and a window resumes at the current time. A
    pause token still excludes its interval (rule 4); that is a deliberate
    control, not a cut.
-5. The platform reports suspend and resume per window, as it reports close;
-   `bqui::Window` exposes it as a `bool` signal. The change is delivered on the
+5. The platform reports suspend and resume per window, as far as it can
+   detect them, as it reports close; `bqui::Window` exposes it as a `bool`
+   signal. Wayland has `xdg_toplevel.suspended` (xdg-shell v6) and otherwise
+   only a frame-callback timeout. The change is delivered on the
    app context in a tick of its own, which runs even when no window renders.
 6. Sources: Windows `WM_SIZE` with `SIZE_MINIMIZED` / `SIZE_RESTORED`
    (https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-size ); X11
@@ -414,20 +444,24 @@ time is a change of policy, not of structure.
 run, pause, step and resume, with no cap on `dt`; per-window signal contexts.
 Stage 1: a window's `dt` counts from its own last frame (the tick's `dt` for
 a first frame), and the frame carries the continuity flag. A frame is
-continuous when the window's previous callback asked for its next frame
-within one frame step (a delay up to the step, or `requestFrame` during the
-callback), however late it comes: a stall or fence backpressure delays it but
-leaves it continuous, with the delay in `dt`. The `Platform::run` callback's
-frame is never continuous. bqui passes the flag to each signal context's
-`FrameInfo`. Nothing consumes `dt` in the toolkit today (avg reads absolute
-time), so the per-window `dt` is latent.
+continuous when the window's previous callback asked for its next frame by
+the next tick, that is within the longer of one frame step and the tick's
+`dt` (a delay up to that, or `requestFrame` during the callback), however
+late it comes: a stall or fence backpressure delays it but leaves it
+continuous, with the delay in `dt`. The `Platform::run` callback's frame is
+never continuous. A window's signal contexts are updated only on some of its
+frames, so bqui gives their `FrameInfo` its own `dt`, counted from their last
+update, and marks it continuous only when that update ran on the window's
+previous frame and asked for this one. Nothing consumes `dt` in the toolkit
+today (avg reads absolute time), so the per-window `dt` is latent.
 
 **Not implemented:** everything that makes a frame's time a present time. The
 cadence is a fixed `RunConfig::frameStep` read once at loop start (60 Hz on GLX
 and dummy, the 16667 us default on WGL); no backend queries a refresh rate.
 `dt` is real elapsed time, not quantised. The only vblank alignment is the
-blocking swap at interval -1 on the GL dispatcher. Minimised windows are
-neither detected nor skipped, and `bqui::Window` reports no state.
+blocking swap at interval -1 on the GL dispatcher. The `ase` window has no
+tearing preference. Minimised windows are neither detected nor skipped, and
+`bqui::Window` reports no state.
 
 **Stages.** Each is separately mergeable. Stage 1 (per-window `dt` and
 continuity, above) is done. Stages 2-5 are platform-internal; stage 6 adds the
@@ -441,7 +475,8 @@ cut.
    120/144 Hz displays running at 60. The dummy path is checked on CI; the
    others by hand (Tracy on a high-rate monitor).
 3. **Windows waiter.** Compositor clock with the `WaitForVBlank` fallback and
-   the guards; interval 0 while it paces. Manual check only, since the real
+   the guards; interval 0 while it paces, and the `ase` window's tearing
+   preference, which takes over the swap interval. Manual check only, since the real
    swap paths are dark on CI.
 4. **X Present.** The optional dependency, `NotifyMSC` through event handling;
    interval 0 while it paces. Checked by hand on an X server and Xwayland.

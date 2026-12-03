@@ -1,6 +1,7 @@
 # bqui — agent notes
 
-*Last verified against `55f2e55` (2026-08-15), for the headless offscreen rework.*
+*Last verified against `55f2e55` (2026-08-15), for the headless offscreen
+rework; the transaction `dt` note against `a1e249c7` (2026-12-03).*
 
 Internals, entry points, and traps for the UI toolkit. Concepts and usage are in
 `readme.md`; project-wide conventions are in the top-level `docs/`. This file is
@@ -131,6 +132,16 @@ inside `onFrame`, whose draw follows in the same frame, so a request there would
 paint the change twice. Inputs it sets (the focus handles) wake the window
 through the ordinary observe path, which asks for the frame that takes their
 change.
+
+A transaction does not run on every frame: frames drawn only by an avg
+animation update no signal context. So the `FrameInfo` a transaction passes
+counts `dt` from the previous transaction (`transactionTime_`), not from the
+window's last frame, and is continuous only when the window frame is and the
+previous transaction ran on the window's previous frame and left
+`needsUpdate_` set (`transactionAskedNext_`). An `AnimationGuard` transaction
+runs at the last frame's time; it is continuous when the contexts were already
+updated at that time, and moves `transactionTime_` so the next transaction
+neither loses nor double-counts time.
 
 ### How `Window::close()` reaches the collection
 

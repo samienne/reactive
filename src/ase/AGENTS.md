@@ -5,7 +5,8 @@
 (2026-11-22); the GL state cache note against `16185fb9` (2026-11-28); the
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28); the per-window `dt`, continuity
-and uncapped `dt` note against `fe8460b5` (2026-12-03).*
+and uncapped `dt` note against `fe8460b5` (2026-12-03), its continuity rule
+against `a1e249c7` (2026-12-03).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -86,10 +87,11 @@ are in the top-level `docs/`.
   differs from the tick's (`PlatformBase::windowFrame`): its `dt` counts from
   that window's own last frame, so it includes ticks it sat out, and a first
   frame gets the tick's `dt`. `Frame::continuous` is true when the window's
-  previous frame callback asked for its next frame within one `frameStep` (a
-  delay up to `frameStep`, or `requestFrame` during the callback), however late
-  the frame comes (a stall, fence backpressure); it is false for a first frame,
-  after a longer delay or a quiesce, and for the `run` callback's tick frame.
+  previous frame callback asked for its next frame by the next tick, within
+  the longer of `frameStep` and the tick's `dt` (a delay up to that, or
+  `requestFrame` during the callback), however late the frame comes (a stall,
+  fence backpressure); it is false for a first frame, after a longer delay or
+  a quiesce, and for the `run` callback's tick frame.
   Steps follow the same rules on the stepped timeline. Manual driving
   is a `Platform::pause()` RAII token (`PauseToken`) whose `step(dt)` produces
   one frame; "paused" suspends auto-cadence frame *production*, not the loop
