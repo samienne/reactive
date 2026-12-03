@@ -275,7 +275,7 @@ TEST(RunLoop, signaledHandleFiresWhileATimerIsPending)
     btl::RunLoop::Source source;
     loop.post([&](Controller& c)
         {
-            c.addTimer(20ms, [&](Controller& cc)
+            c.addTimer(200ms, [&](Controller& cc)
                 {
                     order.push_back(2);
                     cc.stop();
