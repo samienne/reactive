@@ -108,14 +108,18 @@ separate contexts buy, and then the same per-window counter is independent for f
 
 ## Cadence
 
-**One loop, one master cadence, harmonic per-window subdivision (120/60/30…).** This is
+**One loop; windows are paced independently, as the platform decides.** The
+contract promises no shared cadence between windows. The implementation drives
+all windows from one master cadence on one frame timeline, with harmonic
+per-window subdivision (120/60/30...: a window renders every Nth tick). That is
 a **portability/simplicity choice, not an OS prohibition** (the audit corrected the
 earlier, too-strong rationale): iOS/Android *do* allow independent render threads, but
 they require the vsync *timing* to originate from the OS (`CADisplayLink` /
 `Choreographer` — the latter explicitly "a recommendation"). Rather than fork per
 platform, we take one loop with harmonic subdivision everywhere and make
-fully-separated cadence a **non-goal**. A window renders every Nth tick; the loop stays
-single-threaded and portable.
+fully separated per-window *loops* a **non-goal**; the loop stays
+single-threaded and portable. Per-window *time* is allowed by the contract and
+not implemented (see [`frameclock.md`](frameclock.md)).
 
 Single loop is not single-threaded *submit*: the loop thread drives cadence + events,
 but per-context command building/submission fans out to a **threadpool** (the async
@@ -143,7 +147,8 @@ This subsumes three ad-hoc mechanisms into one: the dummy backend's old frame
 budget, the test harnesses bounding frames, and remote's `advance(dt)`. Because
 remote uses the same primitive tests and dummy use, it stops being special.
 
-`step` is **app/run-level** (one app frame: advance signal time by `dt` → reconcile →
+`step` is **app/run-level** (one app frame on the app frame timeline: advance
+signal time by `dt` → reconcile →
 render dirty windows) — the *same frameCallback path* as an auto tick, so bqui has no
 special frame code. Because `run()` blocks, the pause token and any I/O sources are
 set up *before* `run()`, and `step` fires from *within* the loop via those sources
