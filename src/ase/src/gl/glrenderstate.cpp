@@ -86,23 +86,6 @@ namespace
         return d1.getZ() > d2.getZ();
     }
 
-    bool hasGlExtensions(GlFunctions const& gl, std::string const& name)
-    {
-        GLint extensionCount = 0;
-        glGetIntegerv(GL_NUM_EXTENSIONS, &extensionCount);
-
-        for (int i = 0; i < extensionCount; ++i)
-        {
-            if(strcmp(reinterpret_cast<char const*>(
-                            gl.glGetStringi(GL_EXTENSIONS, i)), name.c_str()) == 0)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     std::optional<ReadbackImage> readPixels(Vector2i size)
     {
         if (size[0] < 0 || size[1] < 0)
@@ -147,54 +130,10 @@ GlRenderState::GlRenderState(GlDispatchedContext& dispatcher) :
     dispatcher_(dispatcher),
     drain_(std::make_shared<FenceDrain>())
 {
-    dispatcher_.dispatch([](Dispatched, GlFunctions const& gl)
+    dispatcher_.dispatch([](Dispatched, GlFunctions const&)
     {
         glEnable(GL_DEPTH_TEST);
-
-        GLint srgbEnabled = 0;
-#ifdef GL_EXT_framebuffer_sRGB
-        if (hasGlExtensions(gl, "GL_ARB_framebuffer_sRGB"))
-        {
-            GLenum err;
-            glGetError();
-
-            glEnable(GL_FRAMEBUFFER_SRGB_EXT);
-            err = glGetError();
-            if (err == GL_NO_ERROR)
-            {
-                srgbEnabled = 1;
-            }
-            else
-            {
-                DBG("GlRenderContext: Unable to enable sRGB support: %1",
-                        glErrorToString(err));
-            }
-            /*
-            glGetIntegerv(GL_FRAMEBUFFER_SRGB_CAPABLE_EXT, &srgbEnabled);
-            err = glGetError();
-            if (false && err != GL_NO_ERROR)
-            {
-                DBG("GlRenderContext: failed to read sRGB status, disabling: %1",
-                        glErrorToString(err));
-                srgbEnabled = 0;
-            }
-            else
-                srgbEnabled = 1;
-
-            if (srgbEnabled)
-            {
-                glEnable(GL_FRAMEBUFFER_SRGB_EXT);
-                DBG("GlRenderContext: sRGB surfaces enabled.");
-            }
-            */
-        }
-        else
-        {
-            DBG("GlRenderContext: No GL_ARB_framebuffer_sRGB support available.");
-        }
-#endif
-        if (!srgbEnabled)
-            DBG("GlRenderContext: sRGB surfaces disabled");
+        glEnable(GL_FRAMEBUFFER_SRGB);
 
 #ifdef GLX_EXT_swap_control
         //glXSwapIntervalEXT(dpy, glxWin_, 1);
