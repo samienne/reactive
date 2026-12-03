@@ -70,6 +70,7 @@ namespace ase
         virtual Cursor getCursor() const = 0;
 
         virtual Vector2i getSize() const = 0;
+        virtual Vector2i getScaledSize() const = 0;
         virtual float getScalingFactor() const = 0;
         virtual Framebuffer& getDefaultFramebuffer() = 0;
 

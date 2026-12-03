@@ -4,6 +4,8 @@
 #include "fontmanager.h"
 
 #include "textextents.h"
+#include "positionedglyph.h"
+#include "glyphbitmap.h"
 #include "path.h"
 
 #include "transform.h"
@@ -56,6 +58,21 @@ size_t Font::getCharacterIndex(utf8::Utf8View text, float fontHeight,
     return d()->manager_.getCharacterIndex(lock, *this, text, fontHeight, pos);
 }
 
+std::vector<PositionedGlyph> Font::getGlyphs(utf8::Utf8View text,
+        float height) const
+{
+    FontManager::Lock lock(manager.lock());
+    return d()->manager_.getGlyphs(lock, *this, text, height);
+}
+
+GlyphBitmap Font::rasterizeGlyph(uint32_t glyphIndex, int pixelSize,
+        int subpixelBin) const
+{
+    FontManager::Lock lock(manager.lock());
+    return d()->manager_.rasterizeGlyph(lock, *this, glyphIndex, pixelSize,
+            subpixelBin);
+}
+
 float Font::getDescender(float height) const
 {
     return d()->descend_ * height;
@@ -79,6 +96,11 @@ float Font::getLinespace(float height) const
 bool Font::operator==(Font const& rhs) const
 {
     return deferred_ == rhs.deferred_;
+}
+
+void const* Font::getIdentity() const
+{
+    return deferred_.get();
 }
 
 bool Font::operator!=(Font const& rhs) const

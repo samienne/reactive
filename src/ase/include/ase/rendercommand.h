@@ -49,13 +49,22 @@ namespace ase
         btl::future::Promise<ReadbackImage> promise;
     };
 
+    struct TextureSubUploadCommand
+    {
+        Texture target;
+        Buffer data;
+        Vector2i offset;
+        Vector2i size;
+    };
+
     using RenderCommand = std::variant<
         DrawCommand,
         ClearCommand,
         FenceCommand,
         BufferUploadCommand,
         TextureUploadCommand,
-        ReadbackCommand
+        ReadbackCommand,
+        TextureSubUploadCommand
         >;
 
 } // namespace ase

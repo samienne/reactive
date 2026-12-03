@@ -64,6 +64,7 @@ namespace ase
         Cursor getCursor() const override;
 
         Vector2i getSize() const override;
+        Vector2i getScaledSize() const override;
         float getScalingFactor() const override;
 
     protected:

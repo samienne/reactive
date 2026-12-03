@@ -15,10 +15,13 @@
 
 #include <pmr/memory_resource.h>
 
+#include <memory>
+
 namespace avg
 {
     class Pen;
     class Brush;
+    class GlyphAtlas;
 
     class AVG_EXPORT Painter final
     {
@@ -26,15 +29,19 @@ namespace avg
         Painter(pmr::memory_resource* memory, ase::RenderContext& context);
         ~Painter();
 
-        Painter(Painter const&) = default;
-        Painter(Painter&&) = default;
+        Painter(Painter const&) = delete;
+        Painter(Painter&&) noexcept;
 
         pmr::memory_resource* getResource() const;
 
         Painter& operator=(Painter const&) = delete;
         Painter& operator=(Painter&&) = delete;
 
-        void setSize(ase::Vector2i size);
+        /**
+         * @brief Fit the projection to a framebuffer of @p pixelSize, one
+         * logical unit to @p scalingFactor pixels.
+         */
+        void setSize(ase::Vector2i pixelSize, float scalingFactor);
 
         ase::UniformSet const& getUniformSet() const;
 
@@ -45,6 +52,18 @@ namespace avg
 
         ase::Pipeline const& getPipeline(Brush const& brush) const;
         ase::Pipeline const& getPipeline(Pen const& pen) const;
+
+        /**
+         * @brief The pipeline that draws glyph quads sampling the atlas.
+         *
+         * Its vertices are rgba, xyz, uv; the atlas texture binds at unit 0.
+         */
+        ase::Pipeline const& getTextPipeline() const;
+
+        /**
+         * @brief This painter's glyph atlas: one per painter, so per window.
+         */
+        GlyphAtlas& getGlyphAtlas();
 
         void clearImage(TargetImage& target);
         void clearWindow(ase::Window& target);
@@ -58,6 +77,8 @@ namespace avg
         ase::RenderContext& renderContext_;
         ase::Pipeline solidPipeline_;
         ase::Pipeline transparentPipeline_;
+        ase::Pipeline textPipeline_;
+        std::unique_ptr<GlyphAtlas> glyphAtlas_;
         ase::Buffer buffer_;
         ase::UniformSet uniformSet_;
         ase::UniformBuffer uniformBuffer_;

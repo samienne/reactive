@@ -135,6 +135,10 @@ GlRenderState::GlRenderState(GlDispatchedContext& dispatcher) :
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_FRAMEBUFFER_SRGB);
 
+        // Texture rows are uploaded tightly packed; the GL default of 4
+        // would pad rows of 1- and 3-byte pixels.
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+
 #ifdef GLX_EXT_swap_control
         //glXSwapIntervalEXT(dpy, glxWin_, 1);
         //glXSwapIntervalSGI(1);
@@ -380,6 +384,28 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                     gl,
                     uploadCommand.size,
                     uploadCommand.format,
+                    uploadCommand.data
+                    );
+
+            if (!activeTextures_.empty())
+                activeTextures_[0] = glTexture.getGlObjectId();
+
+            continue;
+        }
+        else if (std::holds_alternative<TextureSubUploadCommand>(renderCommand))
+        {
+            ZoneScopedN("Texture sub upload command");
+            auto&& uploadCommand =
+                std::get<TextureSubUploadCommand>(renderCommand);
+            auto&& glTexture = uploadCommand.target.getImpl<GlTexture>();
+
+            gl.glActiveTexture(GL_TEXTURE0);
+
+            glTexture.setSubData(
+                    d,
+                    gl,
+                    uploadCommand.offset,
+                    uploadCommand.size,
                     uploadCommand.data
                     );
 

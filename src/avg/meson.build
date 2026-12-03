@@ -16,6 +16,8 @@ libavgsrc = [
   'src/fontmanager.cpp',
   'src/fontimpl.cpp',
   'src/font.cpp',
+  'src/atlasallocator.cpp',
+  'src/glyphatlas.cpp',
   'src/region.cpp',
   'src/rect.cpp',
   'src/polyline.cpp',
@@ -69,13 +71,16 @@ libavgdep = declare_dependency(
   include_directories: include_directories('include')
   )
 
+# tests see the private headers under src
 avgtest =  executable('avgtest',
   'test/animatedtest.cpp',
+  'test/atlasallocatortest.cpp',
   'test/avgtransformtest.cpp',
   'test/brushtest.cpp',
   'test/colortest.cpp',
   'test/drawtest.cpp',
   'test/fonttest.cpp',
+  'test/glyphatlastest.cpp',
   'test/hashtest.cpp',
   'test/pathtest.cpp',
   'test/pathcrossingtest.cpp',
@@ -85,6 +90,7 @@ avgtest =  executable('avgtest',
   'test/snapshottest.cpp',
   'test/transitionnodetest.cpp',
   dependencies: [gtestdep, libavgdep],
+  include_directories: include_directories('src'),
   )
 
 test('avg', avgtest, timeout: 1200,
