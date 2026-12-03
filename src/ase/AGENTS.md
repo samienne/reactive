@@ -6,7 +6,8 @@
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28); the per-window `dt`, continuity
 and uncapped `dt` note against `fe8460b5` (2026-12-03), its continuity rule
-against `a1e249c7` (2026-12-03).*
+against `a1e249c7` (2026-12-03); the display timing and grid-aligned frame
+time note against `f1dc6dfb` (2026-12-03).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -69,26 +70,37 @@ are in the top-level `docs/`.
   fence recheck below brings back), renders and presents through the context the
   window carries, and fences on the window's own queue — so `run` names no
   `RenderContext` of its own. A backend supplies only what differs through
-  protected virtuals: the static cadence via `runConfig()`
-  (`PlatformBase::RunConfig`: just `frameStep`; the frame *rate* is per-window —
-  the loop schedules to the earliest of the windows' `nextFrameTime`, not a
-  platform cap — and the dummy queue signals fences on submit), the OS
-  `wakeSource()` (read once at loop start), and the live `getRenderWindows()`
-  list (re-read every tick, since windows open and close during a run); there is
-  no `Session`. A wake (`requestFrame`, an OS event, the fence recheck) cuts a
-  pending timer short, but never to sooner than one `frameStep` after the last
-  tick, so the fence wakes cannot run an animating window past the cadence.
+  protected virtuals: the `displayTiming()` (the refresh period and, where
+  known, a recent vblank; queried every tick and never cached, since the period
+  can change between frames: WGL reads DWM, GLX `glXGetMscRateOML` once a
+  second, dummy a fixed period settable through `setRefreshPeriod`; the frame
+  *rate* is per-window — the loop schedules to the earliest of the windows'
+  `nextFrameTime`, not a platform cap — and the dummy queue signals fences on
+  submit), the OS `wakeSource()` (read once at loop start), and the live
+  `getRenderWindows()` list (re-read every tick, since windows open and close
+  during a run); there is no `Session`. A tick's time is its intended present
+  time on the vblank grid (`PlatformBase::presentTime`): the first grid point
+  after the tick and after the last frame's, the grid running through the
+  vblank or, when none is known, through the last frame's present time. So a
+  tick's `dt` is a whole number of periods while the period holds, and the loop
+  aims its timer one period before the present time it wants
+  (`tickTimeFor`); a timer tick counts as on time up to half a period either
+  side. A wake (`requestFrame`, an OS event, the fence recheck) cuts a pending
+  timer short, but never to sooner than the last frame's present time (the
+  earliest tick that can present after it), so the fence wakes cannot run an
+  animating window past the cadence; after idle that time is past, so the
+  first frame runs at once and presents at the next grid point.
   Nothing wakes the loop when a fence signals: while a window wants a frame but
   has no free slot, a `kFenceRecheckInterval` (1 ms) timer recounts such windows
   and wakes the loop when the count drops; it is not armed otherwise. So a frame
   that quiesces gets no trailing tick, and a headless test that ends on one
-  stops the loop from it. A tick's `dt` is its real elapsed time, uncapped: a
-  stall or an idle wait is frame time like any other gap. A window's `Frame`
+  stops the loop from it. A tick's `dt` is uncapped: a stall or an idle wait is
+  frame time like any other gap, rounded up to the grid. A window's `Frame`
   differs from the tick's (`PlatformBase::windowFrame`): its `dt` counts from
   that window's own last frame, so it includes ticks it sat out, and a first
   frame gets the tick's `dt`. `Frame::continuous` is true when the window's
   previous frame callback asked for its next frame by the next tick, within
-  the longer of `frameStep` and the tick's `dt` (a delay up to that, or
+  the longer of the period and the tick's `dt` (a delay up to that, or
   `requestFrame` during the callback), however late the frame comes (a stall,
   fence backpressure); it is false for a first frame, after a longer delay or
   a quiesce, and for the `run` callback's tick frame.
@@ -102,8 +114,9 @@ are in the top-level `docs/`.
   to stop) and one frame timeline: a tick and a step both add their `dt` to the
   same frame time, so `Frame::time` never goes backwards across run, pause,
   step and resume, and each tick's time is the previous tick's plus its `dt`.
-  Only the source of `dt` and the cadence differ. The paused interval is never
-  frame time: a resume shifts the tick's wall-clock origin (`lastFrame_`) past
+  Only the source of `dt` and the cadence differ: a step's `dt` is the
+  caller's, exact and not on the grid. The paused interval is never
+  frame time: a resume shifts the last present time (`lastPresent_`) past
   it, so the unpaused time before the pause still counts and the pause does
   not. A step replaces that owed time -- it restarts the origin at the step --
   so the first tick after a stepped pause counts only from the resume.
@@ -116,8 +129,8 @@ are in the top-level `docs/`.
   `PlatformBase` (`include/ase/platformbase.h`, `src/platformbase.cpp`), which
   owns the injected `loop_`, the shared frame-loop body, the pause/step state, and
   the loop-contract *protected* virtuals a backend fills in (`handleEvents`,
-  `runConfig`, `wakeSource`, `getRenderWindows`) — none of which are on the public
-  interface. `RunConfig` moved here too (`PlatformBase::RunConfig`).
+  `displayTiming`, `wakeSource`, `getRenderWindows`) — none of which are on the
+  public interface.
 - **`WindowImpl` is a pure interface; `WindowBase` holds the shared guts.**
   `WindowImpl` (`include/ase/windowimpl.h`) is only the public window virtuals
   plus the `getImplOfType` type-erasure plumbing. Every backend window instead

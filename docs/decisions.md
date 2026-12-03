@@ -3,7 +3,8 @@
 *Last verified against `a662f42` (2026-08-22); the `Collection` and `forEach`
 entries against `3ba9415` (2026-09-28); the pixel readback entry against
 `5a26b28f` (2026-11-22); the fence and backpressure entries against
-`f1595378` (2026-11-22).*
+`f1595378` (2026-11-22); the frame loop's display timing against `f1dc6dfb`
+(2026-12-03).*
 
 Why non-obvious choices were made, so they are not re-litigated. Newest first.
 Each entry is intentionally short: the decision and its rationale.
@@ -188,8 +189,8 @@ follow-up.)
 delegates to it. The loop is **context-free**: per dirty window it renders and
 presents through the context the window carries (`acquire` backpressure + fence
 on the window's own queue), so `run` names no `RenderContext`. A backend supplies
-only what differs — render list, wake source, and cadence — through a protected
-`runConfig()` override; the shared loop body is one
+only what differs — render list, wake source, and display timing — through
+protected overrides; the shared loop body is one
 `PlatformImpl::run`. There is no `Session` (it was dropped: with the context on
 the window, the loop, and the windows all unbound from it, nothing was left to
 bind). Manual driving is a `Platform::pause()` RAII token whose `step(dt)`

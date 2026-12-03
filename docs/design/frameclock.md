@@ -8,7 +8,7 @@
 > (2026-07-29). The frame contract, desktop pacing and the cut were revised on
 > 2026-12-03 and are ahead of the code; [Implemented today and
 > planned](#implemented-today-and-planned) says which parts exist, and its
-> claims about today's code were checked against `a1e249c7` (2026-12-03).
+> claims about today's code were checked against `f1dc6dfb` (2026-12-03).
 
 ## Why
 
@@ -454,26 +454,30 @@ frames, so bqui gives their `FrameInfo` its own `dt`, counted from their last
 update, and marks it continuous only when that update ran on the window's
 previous frame and asked for this one. Nothing consumes `dt` in the toolkit
 today (avg reads absolute time), so the per-window `dt` is latent.
+Stage 2: the period is a per-tick query of the backend's display timing (the
+`PlatformBase::displayTiming` hook), and every tick's `P` lies on the grid by
+the timer path above, so `dt` is a whole number of periods; the continuity
+rule's frame step is the tick's period. WGL reads the period and the vblank
+phase from `DwmGetCompositionTimingInfo` every tick, which gives the
+composition rate, not a per-window one; without it, the fastest
+`EnumDisplaySettings` rate among the windows' monitors, re-read at most once a
+second, then 60 Hz. GLX reads `glXGetMscRateOML` for each window at most once a
+second under the X lock and takes the fastest, else 60 Hz, with no phase;
+this is unverified at runtime, since CI only compiles it. The dummy platform
+has a fixed period that a test can change.
 
-**Not implemented:** everything that makes a frame's time a present time. The
-cadence is a fixed `RunConfig::frameStep` read once at loop start (60 Hz on GLX
-and dummy, the 16667 us default on WGL); no backend queries a refresh rate.
-`dt` is real elapsed time, not quantised. The only vblank alignment is the
-blocking swap at interval -1 on the GL dispatcher. The `ase` window has no
+**Not implemented:** vblank wakes; the timer fallback is the only pacing, and
+the only real vblank alignment is the blocking swap at interval -1 on the GL
+dispatcher. No backend predicts `P` beyond the grid. The `ase` window has no
 tearing preference. Minimised windows are neither detected nor skipped, and
 `bqui::Window` reports no state.
 
-**Stages.** Each is separately mergeable. Stage 1 (per-window `dt` and
-continuity, above) is done. Stages 2-5 are platform-internal; stage 6 adds the
+**Stages.** Each is separately mergeable. Stages 1 and 2 (above) are done;
+2 is checked on CI for the dummy path only, the backends by hand (Tracy on a
+high-rate monitor). Stages 3-5 are platform-internal; stage 6 adds the
 suspended signal to `bqui::Window` and clears the continuity flag across a
 cut.
 
-2. **Per-tick period and grid-aligned frame times.** `RunConfig` and the frozen
-   frame step go; the period is queried every tick (WGL from
-   `DwmGetCompositionTimingInfo`, GLX from RandR or `glXGetMscRateOML`, dummy
-   fixed); `P` lies on the grid and `dt` is a whole number of periods. Fixes
-   120/144 Hz displays running at 60. The dummy path is checked on CI; the
-   others by hand (Tracy on a high-rate monitor).
 3. **Windows waiter.** Compositor clock with the `WaitForVBlank` fallback and
    the guards; interval 0 while it paces, and the `ase` window's tearing
    preference, which takes over the swap interval. Manual check only, since the real
