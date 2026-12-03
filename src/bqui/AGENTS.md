@@ -2,7 +2,7 @@
 
 *Last verified against `55f2e55` (2026-08-15), for the headless offscreen
 rework; the remote mode paragraph against `b35b75f0` (2026-11-29); the render
-view paragraph against `4f5059cd` (2026-11-28).*
+view paragraph against `8fb46e7f` (2026-12-03).*
 
 Internals, entry points, and traps for the UI toolkit. Concepts and usage are in
 `readme.md`; project-wide conventions are in the top-level `docs/`. This file is
