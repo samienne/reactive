@@ -26,6 +26,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -34,6 +35,7 @@
 #include <optional>
 #include <thread>
 #include <utility>
+#include <vector>
 
 using namespace bqui;
 using namespace bqui::widget;
@@ -461,6 +463,130 @@ TEST(headlessApp, aLongWaitEndsOnTime)
     EXPECT_GE(waited.count(), std::chrono::microseconds(
                 kWait - std::chrono::milliseconds(1)).count());
     EXPECT_LT(waited.count(), 2000000);
+}
+
+TEST(headlessApp, eachStepAdvancesTheFrameTimeByItsDt)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+
+    std::vector<std::chrono::microseconds> times;
+
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                auto token = platform.pause();
+                token.step(std::chrono::milliseconds(5));
+                token.step(std::chrono::milliseconds(7));
+                token.step(std::chrono::milliseconds(0));
+                token.step(std::chrono::milliseconds(11));
+                controller.stop();
+            });
+
+    platform.run([&](ase::Frame const& frame)
+            {
+                times.push_back(frame.time);
+                return true;
+            });
+
+    std::vector<std::chrono::microseconds> expected{
+        std::chrono::milliseconds(5), std::chrono::milliseconds(12),
+        std::chrono::milliseconds(12), std::chrono::milliseconds(23) };
+    EXPECT_EQ(expected, times);
+}
+
+TEST(headlessApp, runPauseStepResumeKeepsOneTimeline)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    enum class Phase { running, paused, resumed };
+
+    struct Record
+    {
+        Phase phase;
+        std::chrono::microseconds time;
+        std::chrono::microseconds dt;
+        std::chrono::steady_clock::time_point wall;
+    };
+
+    Phase phase = Phase::running;
+    std::vector<Record> records;
+    std::optional<ase::PauseToken> token;
+    btl::RunLoop::Timer resumeTimer;
+    std::chrono::steady_clock::time_point resumedAt;
+    int framesDrawnAfterResume = 0;
+
+    window.setFrameCallback([&](ase::Frame const&)
+            -> std::optional<std::chrono::microseconds>
+            {
+                if (phase == Phase::resumed)
+                    ++framesDrawnAfterResume;
+                return std::chrono::microseconds(0);
+            });
+
+    auto pauseAndStep = [&](btl::RunLoop::Controller& controller)
+    {
+        token = platform.pause();
+        phase = Phase::paused;
+        token->step(std::chrono::milliseconds(5));
+        token->step(std::chrono::milliseconds(7));
+
+        resumeTimer = controller.addTimer(std::chrono::milliseconds(30),
+                [&](btl::RunLoop::Controller&)
+                {
+                    phase = Phase::resumed;
+                    resumedAt = std::chrono::steady_clock::now();
+                    token.reset();
+                });
+    };
+
+    int ticks = 0;
+    platform.run([&](ase::Frame const& frame)
+            {
+                records.push_back({ phase, frame.time, frame.dt,
+                        std::chrono::steady_clock::now() });
+
+                if (phase == Phase::running && ++ticks == 3)
+                    loop.post(pauseAndStep);
+
+                if (phase == Phase::resumed && ++ticks == 6)
+                    return false;
+
+                return true;
+            });
+
+    ASSERT_GE(records.size(), 7u);
+
+    std::chrono::microseconds previous{ 0 };
+    for (auto const& record : records)
+    {
+        EXPECT_EQ((previous + record.dt).count(), record.time.count());
+        previous = record.time;
+    }
+
+    std::vector<std::chrono::microseconds> steps;
+    for (auto const& record : records)
+    {
+        if (record.phase == Phase::paused)
+            steps.push_back(record.dt);
+    }
+    std::vector<std::chrono::microseconds> expectedSteps{
+        std::chrono::milliseconds(5), std::chrono::milliseconds(7) };
+    EXPECT_EQ(expectedSteps, steps);
+
+    auto firstResumed = std::find_if(records.begin(), records.end(),
+            [](Record const& record)
+            {
+                return record.phase == Phase::resumed;
+            });
+    ASSERT_NE(records.end(), firstResumed);
+    auto sinceResume = std::chrono::duration_cast<std::chrono::microseconds>(
+            firstResumed->wall - resumedAt);
+    EXPECT_LE(firstResumed->dt.count(), sinceResume.count());
+
+    EXPECT_GT(framesDrawnAfterResume, 0);
 }
 
 TEST(headlessApp, secondAppRunsInTheSameProcess)

@@ -119,5 +119,12 @@ namespace ase
         // When the scheduled wait for the next tick ends. A wake that cuts
         // the timer short keeps it; a pause ends the wait at the pause.
         std::optional<std::chrono::steady_clock::time_point> scheduledWaitEnd_;
+
+        // The wall-clock origin of the next tick's dt, shifted past paused
+        // intervals so a resume does not count them.
+        std::chrono::steady_clock::time_point lastFrame_;
+
+        // When the outermost pause began, or the last step while paused.
+        std::chrono::steady_clock::time_point pausedAt_;
     };
 }

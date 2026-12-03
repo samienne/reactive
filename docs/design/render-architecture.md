@@ -318,15 +318,6 @@ Feasibility: remote fits the model with no unresolvable issue found; the substan
 addition over the first sketch is the **two-mode driver** (optional pause token), which
 the context-free-loop + `pause`/`step` design supports for free.
 
-## Known limitations (as built, acceptable)
-
-Latent and documented rather than fixed:
-
-- **Resume after elapsed wall-time gives one large-`dt` frame.** A paused loop that
-  is resumed after real time has passed produces a single frame whose `dt` covers
-  the whole gap. A reset-on-resume (clamp or rebase the clock) is deferred until
-  observer mode actually needs it.
-
 ## What this resolves (vs the interim refactor)
 
 - `App::runUntil`'s incidental weight — the lifetime dance and the local-vs-remote
