@@ -7,7 +7,8 @@
 > not change `btl::RunLoop`. Verified against the `runloop-design` branch
 > (2026-07-29). The frame contract, desktop pacing and the cut were revised on
 > 2026-12-03 and are ahead of the code; [Implemented today and
-> planned](#implemented-today-and-planned) says which parts exist.
+> planned](#implemented-today-and-planned) says which parts exist, and its
+> claims about today's code were checked against `e509460f` (2026-12-03).
 
 ## Why
 
@@ -66,7 +67,8 @@ intent against reality instead of assuming it can conjure OS windows.
    follows from which estimate the platform has.
 3. **`dt` counts from the window's own last frame.** A window's `Frame::dt` is
    its frame time minus the time of its previous frame. It includes any gap:
-   ticks the window sat out, idle time, and a cut. The `dt` of the
+   ticks the window sat out, idle time, and a cut. The frame also says
+   whether it is continuous (see [The cut](#the-cut)). The `dt` of the
    `Platform::run` callback counts from the previous tick.
 4. **The frame timeline is monotonic and excludes pauses.** Time never goes
    backwards. A paused interval is not frame time; a step advances time by
@@ -114,7 +116,8 @@ loop blocks on it alongside everything else. Two things make it special:
    window to its display (through the main display and a divisor, above).
 2. **It is armed only while a frame is pending.** Unlike a socket ("ready when
    data arrives"), a vblank wake is only wanted when a frame is pending.
-   `requestFrame` arms it; after a frame renders with nothing more wanted, it
+   The platform arms it while any window has a frame pending; after a frame
+   renders with nothing more wanted, it
    disarms and the loop stops waking on it. That arm/disarm *is* the on-demand
    mechanism.
 
@@ -153,8 +156,8 @@ one-timeline invariant holds.
   picked up on a later tick. While vblank wakes pace the loop the fence recheck
   only refreshes counts; the in-flight budget bounds latency rather than
   providing the pacing.
-- **Pause and step** stop and re-arm the vblank wake; a step never touches it
-  and its `dt` is the caller's, exact and unquantised.
+- **Pause and step.** A pause stops the vblank wake and a resume re-arms it;
+  a step never touches it and its `dt` is the caller's, exact and unquantised.
 
 **Swap interval:** 0 while a real vblank wait paces the loop, since a blocking
 swap there is redundant and stalls the shared GL dispatcher (and, on GLX, holds
@@ -346,7 +349,7 @@ excluded exactly (`src/ase/src/platformbase.cpp`). `bqui::Window` exposes a
 title, `onClose` and `close`, and no state (`src/bqui/include/bqui/window.h`).
 
 **Decided: the frame says whether it is continuous, and the window reports
-its state.** Dropping the cut from `dt`, as stalls were dropped, was rejected:
+its state.** Dropping the cut from `dt`, as the stall cap does today, was rejected:
 `dt` stays honest and the flag tells a consumer when not to step across it.
 
 1. A window that is cut is skipped by the scheduler and by rendering, and does
@@ -416,14 +419,17 @@ cadence is a fixed `RunConfig::frameStep` read once at loop start (60 Hz on GLX
 and dummy, the 16667 us default on WGL); no backend queries a refresh rate.
 `dt` is real elapsed time, not quantised. The only vblank alignment is the
 blocking swap at interval -1 on the GL dispatcher. Minimised windows are
-neither detected nor skipped. Nothing consumes `dt` in the toolkit today
+neither detected nor skipped, the frame has no continuity flag, the stall cap
+is still in place, and `bqui::Window` reports no state. Nothing consumes `dt` in the toolkit today
 (avg reads absolute time), so the per-window `dt` change is latent.
 
-**Stages.** Each is platform-internal and separately mergeable; none changes
-the public API.
+**Stages.** Each is separately mergeable. Stages 2-5 are platform-internal;
+stage 1 adds the continuity flag to `Frame` and stage 6 adds the suspended
+signal to `bqui::Window`.
 
-1. **Per-window `dt`.** A window gets `dt` from its own last frame (the tick's
-   `dt` for a first frame). Unit-testable with the dummy platform and
+1. **Per-window `dt` and continuity.** A window gets `dt` from its own last
+   frame (the tick's `dt` for a first frame) and the frame carries the
+   continuity flag; the stall cap goes. Unit-testable with the dummy platform and
    pause/step on every CI leg.
 2. **Per-tick period and grid-aligned frame times.** `RunConfig` and the frozen
    frame step go; the period is queried every tick (WGL from
@@ -439,9 +445,7 @@ the public API.
 5. **Multi-monitor.** Window-to-display mapping, the main display as the
    fastest one with a window wanting frames, per-window divisors, invalidation
    on display changes. Needs two monitors at different rates.
-6. **Continuity and the cut.** The continuity flag and the removal of the
-   stall cap can go with stage 1. Then: detect minimise, skip cut windows, the
-   window state signal.
+6. **The cut.** Detect minimise, skip cut windows, the window state signal.
 
 Later: predicted `P` from `nextEstimatedFrameTime` or Wayland presentation
 feedback; occlusion; per-window time; the variable-rate policy.

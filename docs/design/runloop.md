@@ -35,7 +35,7 @@ Three payoffs:
   (below) - and embeds a `btl::RunLoop` **by value** in `PlatformImpl`, exposing
   it via `runLoop()` so `bqui` and the remote layer register their own sources
   from outside.
-- **`bqui`** builds a `FrameClock` pacing policy on top (below), and drives the
+- **`bqui`** builds its frame policy on top (below), and drives the
   loop from `App::run`.
 
 ## Core principle: the app never owns the iteration
@@ -160,12 +160,12 @@ and fight the compositor there. So the vsync source lives in `ase`:
 | iOS | `CADisplayLink` on the `CFRunLoop` |
 | Android | `AChoreographer` on the `ALooper` |
 | web | `requestAnimationFrame` |
-| desktop | a vblank wake owned by the platform: the compositor clock or `WaitForVBlank` on a waiter thread (Windows), X Present events on the X fd (X11); a timer on the vblank grid as fallback |
+| desktop | a vblank wake owned by the platform: the compositor clock or `WaitForVBlank` on a waiter thread (Windows), X Present events on the X fd (X11); a timer at the display rate as fallback |
 
 It rides on the `RunLoop`; on the push platforms it is delivered by the same
 native loop that `RunLoopImpl` adapts, alongside the sockets.
 
-`bqui`'s **`FrameClock`** is the frame policy on top - on-demand via
+`bqui`'s frame policy (in `App` and `WindowBridge`) sits on top - on-demand via
 `signal::observe`, animating off the frames the platform produces, with the GPU
 fence completing *onto* the loop rather than blocking it. The full frame and
 window model - the frame contract, how `ase` paces frames, the on-demand
