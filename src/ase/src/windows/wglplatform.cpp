@@ -4,6 +4,7 @@
 
 #include "wglplatform.h"
 
+#include "wglvblankwaiter.h"
 #include "wglwindow.h"
 #include "wglrendercontext.h"
 #include "offscreenwindow.h"
@@ -198,10 +199,22 @@ WglPlatform::WglPlatform(btl::RunLoop& loop) :
     wc.style = CS_OWNDC;
 
     RegisterClass(&wc);
+
+    vblankWaiter_ = std::make_unique<VblankWaiter>(
+            [this](VblankWaiter::Clock::time_point time)
+            {
+                deliverVblank(time);
+            },
+            [this]()
+            {
+                requestFrame();
+            });
 }
 
 WglPlatform::~WglPlatform()
 {
+    vblankWaiter_.reset();
+
     wglMakeCurrent(nullptr, nullptr);
     if (dummyContext_)
         wglDeleteContext(dummyContext_);
@@ -261,6 +274,16 @@ HGLRC WglPlatform::createRawContext(HGLRC shareContext)
     wglMakeCurrent(nullptr, nullptr);
 
     return context;
+}
+
+bool WglPlatform::isVblankPaced() const
+{
+    return vblankWaiter_->isAvailable();
+}
+
+void WglPlatform::displayChanged()
+{
+    vblankWaiter_->retry();
 }
 
 HDC WglPlatform::getDummyDc() const
@@ -404,7 +427,10 @@ PlatformBase::DisplayTiming WglPlatform::displayTiming()
                     frequency.QuadPart);
 
         if (timing.period.count() > 0)
+        {
+            vblankWaiter_->setPeriod(timing.period);
             return timing;
+        }
     }
 
     auto now = std::chrono::steady_clock::now();
@@ -419,8 +445,19 @@ PlatformBase::DisplayTiming WglPlatform::displayTiming()
 
     timing.period = fallbackPeriod_;
     timing.vblank = std::nullopt;
+    vblankWaiter_->setPeriod(timing.period);
 
     return timing;
+}
+
+bool WglPlatform::hasVblankWakes()
+{
+    return vblankWaiter_->isAvailable();
+}
+
+void WglPlatform::setVblankWakes(bool on)
+{
+    vblankWaiter_->setArmed(on);
 }
 
 btl::NativeHandle WglPlatform::wakeSource()

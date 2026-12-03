@@ -83,6 +83,22 @@ namespace ase
          */
         Cursor getCursor() const;
 
+        /**
+         * @brief Allow or forbid the window's frames to tear.
+         *
+         * Loop thread only. A preference, not a guarantee: whether a frame
+         * tears depends on the backend, the compositor and whether the window
+         * is fullscreen. Takes effect from the next frame; off by default.
+         */
+        void setTearingAllowed(bool value);
+
+        /**
+         * @brief Whether the window allows its frames to tear.
+         *
+         * Loop thread only.
+         */
+        bool isTearingAllowed() const;
+
         Vector2i getSize() const;
         Vector2i getScaledSize() const;
         float getScalingFactor() const;

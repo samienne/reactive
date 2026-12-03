@@ -233,12 +233,6 @@ GlxWindow::GlxWindow(GlxPlatform& platform, RenderContext& context,
 
         glxWin_ = glXCreateWindow(dpy, platform_.getGlxFbConfig(), xWin_, 0);
 
-        PFNGLXSWAPINTERVALEXTPROC glXSwapIntervalEXT = nullptr;
-        glXSwapIntervalEXT = (PFNGLXSWAPINTERVALEXTPROC) glXGetProcAddress(
-                (unsigned char const*) "glXSwapIntervalEXT");
-        if (glXSwapIntervalEXT)
-            glXSwapIntervalEXT(dpy, glxWin_, -1);
-
         XFree(vInfo);
         vInfo = 0;
 
@@ -490,7 +484,8 @@ PresentStatus GlxWindow::present()
 {
     auto keepAlive = shared_from_this();
     getRenderContext().getMainRenderQueue().getImpl<GlRenderQueue>().dispatch(
-        [this, keepAlive, counterValue = counterValue_]
+        [this, keepAlive, counterValue = counterValue_,
+        interval = platform_.glxSwapInterval(isTearingAllowed())]
         (Dispatched dispatched, GlFunctions const&)
         {
             ZoneScopedN("SwapBuffers");
@@ -498,6 +493,15 @@ PresentStatus GlxWindow::present()
             ++frames_;
             auto lock = platform_.lockX();
             auto dpy = platform_.getDisplay();
+
+            if (swapInterval_ != interval)
+            {
+                platform_.setGlxSwapInterval(dispatched,
+                        lock,
+                        glxWin_,
+                        interval);
+                swapInterval_ = interval;
+            }
 
             platform_.swapGlxBuffers(dispatched, lock, glxWin_);
 

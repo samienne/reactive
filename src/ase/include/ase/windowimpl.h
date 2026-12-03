@@ -69,6 +69,9 @@ namespace ase
         virtual void setCursor(Cursor cursor) = 0;
         virtual Cursor getCursor() const = 0;
 
+        virtual void setTearingAllowed(bool value) = 0;
+        virtual bool isTearingAllowed() const = 0;
+
         virtual Vector2i getSize() const = 0;
         virtual float getScalingFactor() const = 0;
         virtual Framebuffer& getDefaultFramebuffer() = 0;

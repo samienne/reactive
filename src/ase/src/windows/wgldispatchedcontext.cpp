@@ -7,6 +7,7 @@
 
 #include <iostream>
 #include <cassert>
+#include <cstring>
 
 namespace ase
 {
@@ -166,6 +167,12 @@ WglDispatchedContext::WglDispatchedContext(WglPlatform& platform,
 
         wglSwapInterval_ = (PFNWGLSWAPINTERVALEXTPROC)getProcAddress(
                 "wglSwapIntervalEXT");
+
+        auto getExtensions = (PFNWGLGETEXTENSIONSSTRINGEXTPROC)
+            wglGetProcAddress("wglGetExtensionsStringEXT");
+        char const* extensions = getExtensions ? getExtensions() : nullptr;
+        swapControlTear_ = extensions
+            && std::strstr(extensions, "WGL_EXT_swap_control_tear");
     });
 
     dispatcher_.wait();
@@ -182,9 +189,22 @@ void WglDispatchedContext::makeCurrent(Dispatched, WglWindow const& window)
     {
         hdc_ = window.getDc();
         wglMakeCurrent(window.getDc(), context_);
-
-        wglSwapInterval_(-1);
     }
+}
+
+bool WglDispatchedContext::hasSwapControlTear(Dispatched) const
+{
+    return swapControlTear_;
+}
+
+void WglDispatchedContext::setSwapInterval(Dispatched dispatched,
+        WglWindow const& window,
+        int interval)
+{
+    makeCurrent(dispatched, window);
+
+    if (wglSwapInterval_)
+        wglSwapInterval_(interval);
 }
 
 } // namespace ase

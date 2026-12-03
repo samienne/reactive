@@ -31,6 +31,7 @@
 #include <X11/X.h>
 
 #include <array>
+#include <optional>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -102,6 +103,9 @@ namespace ase
         XIC xic_ = nullptr;
         XID syncCounter_ = 0;
         int64_t counterValue_ = 0;
+
+        // The swap interval last set on the window; render thread only.
+        std::optional<int> swapInterval_;
 
         Framebuffer defaultFramebuffer_;
         Vector2i pixelSize_ = Vector2i::Zero();

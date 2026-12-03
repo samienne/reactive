@@ -64,6 +64,14 @@ namespace ase
                 GLXContext context, GLXDrawable drawable);
         void swapGlxBuffers(Dispatched, Lock const& lock, GLXDrawable drawable);
 
+        // The swap interval for a window: 1, or -1 (adaptive) when it allows
+        // tearing and GLX_EXT_swap_control_tear is supported.
+        int glxSwapInterval(bool tearingAllowed) const;
+        void setGlxSwapInterval(Dispatched,
+                Lock const& lock,
+                GLXDrawable drawable,
+                int interval);
+
         friend class GlxWindow;
         friend class GlxWindowDeferred;
         GLXFBConfig getGlxFbConfig() const;

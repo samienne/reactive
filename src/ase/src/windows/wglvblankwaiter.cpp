@@ -1,0 +1,248 @@
+#include "wglvblankwaiter.h"
+
+#include <dxgi.h>
+
+#include <optional>
+#include <utility>
+
+namespace ase
+{
+
+namespace
+{
+    // A compositor clock wait that sees no tick for this long has failed.
+    constexpr DWORD kCompositorClockTimeoutMs = 250;
+
+    // Failed or early wakes in a row before the waiter counts as lost.
+    constexpr int kMaxBadWakes = 3;
+
+    IDXGIOutput* findPrimaryOutput(IDXGIFactory1& factory)
+    {
+        HMONITOR primary = MonitorFromPoint(POINT{ 0, 0 },
+                MONITOR_DEFAULTTOPRIMARY);
+
+        IDXGIOutput* found = nullptr;
+        IDXGIAdapter1* adapter = nullptr;
+        for (UINT i = 0; factory.EnumAdapters1(i, &adapter) == S_OK; ++i)
+        {
+            IDXGIOutput* output = nullptr;
+            for (UINT j = 0; adapter->EnumOutputs(j, &output) == S_OK; ++j)
+            {
+                DXGI_OUTPUT_DESC desc = {};
+                bool isPrimary = SUCCEEDED(output->GetDesc(&desc))
+                    && desc.Monitor == primary;
+
+                if (!found || isPrimary)
+                {
+                    if (found)
+                        found->Release();
+
+                    found = output;
+                    output = nullptr;
+                }
+                else
+                {
+                    output->Release();
+                }
+
+                if (isPrimary)
+                {
+                    adapter->Release();
+                    return found;
+                }
+            }
+
+            adapter->Release();
+        }
+
+        return found;
+    }
+} // namespace
+
+VblankWaiter::VblankWaiter(std::function<void(Clock::time_point)> onVblank,
+        std::function<void()> onLost) :
+    onVblank_(std::move(onVblank)),
+    onLost_(std::move(onLost)),
+    stopEvent_(CreateEventW(nullptr, TRUE, FALSE, nullptr)),
+    armEvent_(CreateEventW(nullptr, TRUE, FALSE, nullptr)),
+    retryEvent_(CreateEventW(nullptr, FALSE, FALSE, nullptr))
+{
+    if (stopEvent_ && armEvent_ && retryEvent_)
+        thread_ = std::thread([this] { run(); });
+}
+
+VblankWaiter::~VblankWaiter()
+{
+    if (thread_.joinable())
+    {
+        SetEvent(stopEvent_);
+        thread_.join();
+    }
+
+    for (HANDLE event : { stopEvent_, armEvent_, retryEvent_ })
+    {
+        if (event)
+            CloseHandle(event);
+    }
+}
+
+bool VblankWaiter::isAvailable() const
+{
+    return available_;
+}
+
+void VblankWaiter::setArmed(bool armed)
+{
+    if (armed)
+        SetEvent(armEvent_);
+    else
+        ResetEvent(armEvent_);
+}
+
+void VblankWaiter::setPeriod(std::chrono::microseconds period)
+{
+    period_ = period.count();
+}
+
+void VblankWaiter::retry()
+{
+    SetEvent(retryEvent_);
+}
+
+void VblankWaiter::run()
+{
+    HANDLE const handles[] = { stopEvent_, retryEvent_ };
+
+    for (;;)
+    {
+        if (openSource())
+        {
+            available_ = true;
+            bool stopped = pace();
+            available_ = false;
+            closeSource();
+
+            if (stopped)
+                return;
+
+            onLost_();
+        }
+        else
+        {
+            closeSource();
+        }
+
+        if (WaitForMultipleObjects(2, handles, FALSE, INFINITE)
+                != WAIT_OBJECT_0 + 1)
+        {
+            return;
+        }
+    }
+}
+
+bool VblankWaiter::pace()
+{
+    HANDLE const handles[] = { stopEvent_, armEvent_ };
+
+    int badWakes = 0;
+    std::optional<Clock::time_point> lastWake;
+
+    for (;;)
+    {
+        if (WaitForMultipleObjects(2, handles, FALSE, INFINITE)
+                != WAIT_OBJECT_0 + 1)
+        {
+            return true;
+        }
+
+        bool ok = waitForVblank();
+        if (WaitForSingleObject(stopEvent_, 0) == WAIT_OBJECT_0)
+            return true;
+
+        auto now = Clock::now();
+        auto period = std::chrono::microseconds(period_.load());
+        bool early = lastWake && now - *lastWake < period / 2;
+        lastWake = now;
+
+        if (!ok || early)
+        {
+            if (++badWakes >= kMaxBadWakes)
+                return false;
+
+            continue;
+        }
+
+        badWakes = 0;
+        onVblank_(now);
+    }
+}
+
+bool VblankWaiter::waitForVblank()
+{
+    // With no handles, a clock tick is the only WAIT_OBJECT_0 return; the
+    // display being off returns at once with an NTSTATUS error instead.
+    if (waitForCompositorClock_)
+    {
+        return waitForCompositorClock_(0, nullptr, kCompositorClockTimeoutMs)
+            == WAIT_OBJECT_0;
+    }
+
+    return SUCCEEDED(output_->WaitForVBlank());
+}
+
+bool VblankWaiter::openSource()
+{
+    dcomp_ = LoadLibraryW(L"dcomp.dll");
+    if (dcomp_)
+    {
+        waitForCompositorClock_ = reinterpret_cast<WaitForCompositorClock>(
+                GetProcAddress(dcomp_, "DCompositionWaitForCompositorClock"));
+        if (waitForCompositorClock_)
+            return true;
+    }
+
+    using CreateFactory = HRESULT (WINAPI*)(REFIID, void**);
+
+    dxgi_ = LoadLibraryW(L"dxgi.dll");
+    if (!dxgi_)
+        return false;
+
+    auto createFactory = reinterpret_cast<CreateFactory>(
+            GetProcAddress(dxgi_, "CreateDXGIFactory1"));
+    if (!createFactory)
+        return false;
+
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(createFactory(__uuidof(IDXGIFactory1),
+                    reinterpret_cast<void**>(&factory))))
+    {
+        return false;
+    }
+
+    output_ = findPrimaryOutput(*factory);
+    factory->Release();
+
+    return output_ != nullptr;
+}
+
+void VblankWaiter::closeSource()
+{
+    if (output_)
+    {
+        output_->Release();
+        output_ = nullptr;
+    }
+
+    waitForCompositorClock_ = nullptr;
+
+    for (HMODULE* module : { &dcomp_, &dxgi_ })
+    {
+        if (*module)
+        {
+            FreeLibrary(*module);
+            *module = nullptr;
+        }
+    }
+}
+
+} // namespace ase

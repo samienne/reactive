@@ -19,6 +19,7 @@
 
 namespace ase
 {
+    class VblankWaiter;
     class WindowBase;
 
     class ASE_EXPORT WglPlatform : public GlPlatform
@@ -38,6 +39,20 @@ namespace ase
 
         static std::string getLastErrorString();
 
+        /**
+         * @brief Whether a vblank wait, rather than the timer, paces frames.
+         *
+         * Any thread.
+         */
+        bool isVblankPaced() const;
+
+        /**
+         * @brief Note that the display configuration changed.
+         *
+         * Lets a vblank wait that had failed try again.
+         */
+        void displayChanged();
+
         // From PlatformImpl
         Window makeWindow(RenderContext& context, Vector2i size,
                 bool headless) override;
@@ -46,6 +61,8 @@ namespace ase
     protected:
         void handleEvents() override;
         DisplayTiming displayTiming() override;
+        bool hasVblankWakes() override;
+        void setVblankWakes(bool on) override;
         btl::NativeHandle wakeSource() override;
         std::vector<std::weak_ptr<WindowBase>>& getRenderWindows() override;
 
@@ -64,6 +81,8 @@ namespace ase
         // most once a second.
         std::chrono::microseconds fallbackPeriod_ = DisplayTiming{}.period;
         std::optional<std::chrono::steady_clock::time_point> fallbackReadAt_;
+
+        std::unique_ptr<VblankWaiter> vblankWaiter_;
     };
 
 } // namespace ase

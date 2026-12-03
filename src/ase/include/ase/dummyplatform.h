@@ -6,6 +6,7 @@
 
 #include <btl/runloop.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -41,15 +42,42 @@ namespace ase
          */
         void setVblank(std::optional<Clock::time_point> vblank);
 
+        /**
+         * @brief Let vblank wakes pace the loop, as a backend with a vblank
+         * waiter does.
+         *
+         * Off by default. Any thread; after turning them off, call
+         * `requestFrame()` so a tick waiting for a wake moves to the timer.
+         */
+        void setVblankWakesEnabled(bool enabled);
+
+        /**
+         * @brief Whether the loop is waiting for vblank wakes.
+         *
+         * Any thread.
+         */
+        bool areVblankWakesOn() const;
+
+        /**
+         * @brief Deliver a vblank at `time` to the loop.
+         *
+         * Any thread.
+         */
+        void vblank(Clock::time_point time);
+
     protected:
         void handleEvents() override;
         DisplayTiming displayTiming() override;
+        bool hasVblankWakes() override;
+        void setVblankWakes(bool on) override;
         std::vector<std::weak_ptr<WindowBase>>& getRenderWindows() override;
 
     private:
         std::vector<std::weak_ptr<WindowBase>> renderWindows_;
         std::chrono::microseconds period_ = DisplayTiming{}.period;
         std::optional<Clock::time_point> vblank_;
+        std::atomic<bool> wakesEnabled_ = false;
+        std::atomic<bool> wakesOn_ = false;
     };
 
     /**

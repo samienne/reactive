@@ -63,6 +63,9 @@ namespace ase
         void setCursor(Cursor cursor) override;
         Cursor getCursor() const override;
 
+        void setTearingAllowed(bool value) override;
+        bool isTearingAllowed() const override;
+
         Vector2i getSize() const override;
         float getScalingFactor() const override;
 
@@ -112,6 +115,8 @@ namespace ase
         void submitFrameFence();
 
         RenderContext context_;
+
+        bool tearingAllowed_ = false;
 
         // This window's submitted frame fences not yet seen signaled; loop
         // thread only.

@@ -5,6 +5,8 @@
 
 #include <windows.h>
 
+#include <optional>
+
 namespace ase
 {
     class WglPlatform;
@@ -59,6 +61,9 @@ namespace ase
         bool visible_ = false;
         std::string title_;
         int captureCount_ = 0;
+
+        // The swap interval last set on the window; render thread only.
+        std::optional<int> swapInterval_;
     };
 } // namespace ase
 

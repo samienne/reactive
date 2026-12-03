@@ -61,6 +61,20 @@ Cursor Window::getCursor() const
     return d()->getCursor();
 }
 
+void Window::setTearingAllowed(bool value)
+{
+    if (d())
+        d()->setTearingAllowed(value);
+}
+
+bool Window::isTearingAllowed() const
+{
+    if (!d())
+        return false;
+
+    return d()->isTearingAllowed();
+}
+
 Vector2i Window::getSize() const
 {
     return d()->getSize();

@@ -2,6 +2,7 @@
 
 #include "wglplatform.h"
 #include "wglframebuffer.h"
+#include "wgldispatchedcontext.h"
 #include "glrenderqueue.h"
 #include "renderqueue.h"
 #include "dispatcher.h"
@@ -507,9 +508,25 @@ HDC WglWindow::getDc() const
 PresentStatus WglWindow::present()
 {
     auto keepAlive = shared_from_this();
-    getRenderContext().getMainRenderQueue().getImpl<GlRenderQueue>().dispatch(
-        [this, keepAlive](Dispatched, GlFunctions const&)
+    auto& queue = getRenderContext().getMainRenderQueue()
+        .getImpl<GlRenderQueue>();
+    auto& context = static_cast<WglDispatchedContext&>(queue.getDispatcher());
+
+    // A blocking swap is redundant while a vblank wait paces the frames.
+    int interval = platform_.isVblankPaced() ? 0 : 1;
+    queue.dispatch(
+        [this, keepAlive, &context, interval, tearing = isTearingAllowed()]
+        (Dispatched dispatched, GlFunctions const&)
         {
+            int wanted = tearing && context.hasSwapControlTear(dispatched)
+                ? -1
+                : interval;
+            if (swapInterval_ != wanted)
+            {
+                context.setSwapInterval(dispatched, *this, wanted);
+                swapInterval_ = wanted;
+            }
+
             ZoneScopedN("SwapBuffers");
             SwapBuffers(hdc_);
         });
@@ -588,6 +605,10 @@ LRESULT WglWindow::handleWindowsEvent(HWND hwnd, UINT uMsg, WPARAM wParam,
     switch(uMsg)
     {
         case WM_PAINT:
+            break;
+
+        case WM_DISPLAYCHANGE:
+            platform_.displayChanged();
             break;
 
         case WM_DESTROY:

@@ -74,6 +74,32 @@ namespace ase
          */
         virtual DisplayTiming displayTiming();
 
+        /**
+         * @brief Whether vblank wakes can pace the loop now.
+         *
+         * False by default. Queried on the loop thread whenever a tick is
+         * scheduled. A backend that loses its wakes starts returning false
+         * and calls `requestFrame()`, so a tick waiting for a wake moves to
+         * the timer.
+         */
+        virtual bool hasVblankWakes();
+
+        /**
+         * @brief Start or stop the vblank wakes.
+         *
+         * Called on the loop thread when the wanted state changes. While they
+         * are on, the backend calls `deliverVblank()` for every vblank.
+         */
+        virtual void setVblankWakes(bool on);
+
+        /**
+         * @brief Wake the loop for a vblank at `time`.
+         *
+         * Safe from any thread. A vblank delivered while an earlier one is
+         * still pending replaces it.
+         */
+        void deliverVblank(Clock::time_point time);
+
         /** @brief The OS handle the loop waits on for input, drained via
          * `handleEvents()`.
          *
@@ -142,5 +168,17 @@ namespace ase
 
         // When the outermost pause began, or the last step while paused.
         Clock::time_point pausedAt_;
+
+        // Installed while run() is active; the tick for a delivered vblank.
+        std::function<void(btl::RunLoop::Controller&, Clock::time_point)>
+            onVblank_;
+
+        // The latest delivered vblank, and whether its post is pending; set
+        // off-thread by deliverVblank().
+        std::atomic<Clock::rep> vblankTime_ = 0;
+        std::atomic<bool> vblankPosted_ = false;
+
+        // Whether the backend was last told to deliver vblanks; loop thread.
+        bool vblankWakesOn_ = false;
     };
 }

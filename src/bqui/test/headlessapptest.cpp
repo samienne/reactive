@@ -944,6 +944,145 @@ TEST(headlessApp, dtIsAWholeNumberOfPeriodsWithAJitteringVblank)
     }
 }
 
+TEST(headlessApp, vblankWakesPaceAnAnimation)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto& dummy = platform.getImpl<ase::DummyPlatform>();
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    constexpr std::chrono::microseconds kPeriod{ 5000 };
+    dummy.setRefreshPeriod(kPeriod);
+    dummy.setVblankWakesEnabled(true);
+
+    std::vector<ase::Frame> frames;
+    std::optional<bool> wakesOnWhenIdle;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(frame);
+                if (frames.size() < 5)
+                    return std::chrono::microseconds(0);
+
+                loop.post([&](btl::RunLoop::Controller& controller)
+                        {
+                            wakesOnWhenIdle = dummy.areVblankWakesOn();
+                            controller.stop();
+                        });
+                return std::nullopt;
+            });
+
+    // Wakes come every four periods, so frames paced by them are at least
+    // two periods apart where the timer alone would tick every period.
+    std::atomic<bool> done = false;
+    std::thread vblanks([&]
+            {
+                auto deadline = std::chrono::steady_clock::now()
+                    + std::chrono::seconds(10);
+                while (!done && std::chrono::steady_clock::now() < deadline)
+                {
+                    std::this_thread::sleep_for(4 * kPeriod);
+                    if (dummy.areVblankWakesOn())
+                        dummy.vblank(std::chrono::steady_clock::now());
+                }
+
+                if (!done)
+                    stopLoop(loop);
+            });
+
+    platform.run([](ase::Frame const&) { return true; });
+
+    done = true;
+    vblanks.join();
+
+    ASSERT_EQ(5u, frames.size());
+    for (std::size_t i = 1; i < frames.size(); ++i)
+    {
+        EXPECT_GE(frames[i].dt.count(), 2 * kPeriod.count());
+        EXPECT_EQ(0, frames[i].dt.count() % kPeriod.count());
+    }
+
+    ASSERT_TRUE(wakesOnWhenIdle.has_value());
+    EXPECT_FALSE(*wakesOnWhenIdle);
+}
+
+TEST(headlessApp, lostVblankWakesFallBackToTheTimer)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto& dummy = platform.getImpl<ase::DummyPlatform>();
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    dummy.setVblankWakesEnabled(true);
+
+    int frames = 0;
+    window.setFrameCallback([&](ase::Frame const&)
+            -> std::optional<std::chrono::microseconds>
+            {
+                if (++frames < 4)
+                    return std::chrono::microseconds(0);
+
+                stopLoop(loop);
+                return std::nullopt;
+            });
+
+    // No vblank is ever delivered: the loop waits for one until the wakes
+    // are lost, then the timer takes over.
+    std::atomic<bool> done = false;
+    std::atomic<bool> sawWakes = false;
+    std::thread loser([&]
+            {
+                auto deadline = std::chrono::steady_clock::now()
+                    + std::chrono::seconds(10);
+                while (!dummy.areVblankWakesOn()
+                        && std::chrono::steady_clock::now() < deadline)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+
+                sawWakes = dummy.areVblankWakesOn();
+                dummy.setVblankWakesEnabled(false);
+                window.requestFrame();
+
+                while (!done && std::chrono::steady_clock::now() < deadline)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+                if (!done)
+                    stopLoop(loop);
+            });
+
+    platform.run([](ase::Frame const&) { return true; });
+
+    done = true;
+    loser.join();
+
+    EXPECT_TRUE(sawWakes);
+    EXPECT_EQ(4, frames);
+}
+
+TEST(headlessApp, windowTearingIsOffByDefaultAndRoundTrips)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+
+    for (bool headless : { false, true })
+    {
+        auto window = platform.makeWindow(context, ase::Vector2i(200, 100),
+                headless);
+
+        EXPECT_FALSE(window.isTearingAllowed());
+
+        window.setTearingAllowed(true);
+        EXPECT_TRUE(window.isTearingAllowed());
+
+        window.setTearingAllowed(false);
+        EXPECT_FALSE(window.isTearingAllowed());
+    }
+}
+
 TEST(headlessApp, runPauseStepResumeKeepsOneTimeline)
 {
     btl::RunLoop loop;

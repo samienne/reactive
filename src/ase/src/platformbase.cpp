@@ -47,33 +47,84 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     pausedAt_ = lastPresent_;
 
     std::chrono::microseconds frameTime{ 0 };
+    std::chrono::microseconds period = currentTiming().period;
 
+    // The pending tick is a post, a timer, or a vblank wake. Its wall-clock
+    // aim is unset while it is a post.
     bool tickScheduled = false;
-
-    // The pending tick's timer and wall-clock due time; unset while the
-    // pending tick is a post.
+    bool tickOnVblank = false;
     btl::RunLoop::Timer tickTimer;
     std::optional<Clock::time_point> tickTimerDue;
 
     std::function<void(btl::RunLoop::Controller&)> tick;
+    std::function<void(btl::RunLoop::Controller&)> tickOnNextVblank;
 
-    auto armTick = [&tickScheduled, &tickTimer, &tickTimerDue, &tick, &clock](
+    // The backend delivers vblanks only while a tick waits for one.
+    auto syncVblankWakes = [this, &tickScheduled, &tickOnVblank]()
+    {
+        bool wanted = tickScheduled && tickOnVblank;
+        if (wanted != vblankWakesOn_)
+        {
+            vblankWakesOn_ = wanted;
+            setVblankWakes(wanted);
+        }
+    };
+
+    auto clearTick = [&tickScheduled, &tickOnVblank, &tickTimer,
+            &tickTimerDue]()
+    {
+        tickScheduled = false;
+        tickOnVblank = false;
+        tickTimer.detach();
+        tickTimerDue = std::nullopt;
+    };
+
+    // With vblank wakes, a tick within a period waits for the next wake and a
+    // later one first sleeps on a timer until a period before it.
+    auto armTick = [this, &tickScheduled, &tickOnVblank, &tickTimer,
+            &tickTimerDue, &tick, &tickOnNextVblank, &clock, &period,
+            &syncVblankWakes](
             btl::RunLoop::Controller& controller, Clock::time_point at)
     {
         tickScheduled = true;
+        tickOnVblank = false;
+        tickTimer = btl::RunLoop::Timer();
+        tickTimerDue = std::nullopt;
 
         auto now = clock.now();
         if (at <= now)
         {
-            tickTimer = btl::RunLoop::Timer();
-            tickTimerDue = std::nullopt;
             controller.post(tick);
-            return;
+        }
+        else if (!hasVblankWakes())
+        {
+            tickTimer = controller.addTimer(
+                    std::chrono::ceil<std::chrono::microseconds>(at - now),
+                    tick);
+            tickTimerDue = at;
+        }
+        else if (at - now <= period)
+        {
+            tickOnVblank = true;
+            tickTimerDue = at;
+        }
+        else
+        {
+            tickTimer = controller.addTimer(
+                    std::chrono::ceil<std::chrono::microseconds>(
+                        at - period - now),
+                    tickOnNextVblank);
+            tickTimerDue = at;
         }
 
-        tickTimer = controller.addTimer(
-                std::chrono::ceil<std::chrono::microseconds>(at - now), tick);
-        tickTimerDue = at;
+        syncVblankWakes();
+    };
+
+    tickOnNextVblank = [&tickTimer, &tickTimerDue, &armTick](
+            btl::RunLoop::Controller& controller)
+    {
+        tickTimer.detach();
+        armTick(controller, *tickTimerDue);
     };
 
     // Nothing wakes the loop when a fence signals, so while a window is held
@@ -96,10 +147,20 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     };
 
     // A wake cuts a pending timer short, but never to sooner than the
-    // earliest tick that can present after the last frame.
-    auto wakeTick = [this, &tickScheduled, &tickTimerDue, &clock, &armTick](
-            btl::RunLoop::Controller& controller)
+    // earliest tick that can present after the last frame. A tick waiting
+    // for a vblank is at most a period away; it moves to the timer when the
+    // backend has lost its vblank wakes.
+    auto wakeTick = [this, &tickScheduled, &tickOnVblank, &tickTimerDue,
+            &clock, &armTick](btl::RunLoop::Controller& controller)
     {
+        if (tickScheduled && tickOnVblank)
+        {
+            if (!hasVblankWakes())
+                armTick(controller, tickTimerDue.value_or(lastPresent_));
+
+            return;
+        }
+
         if (tickScheduled && !tickTimerDue)
             return;
 
@@ -130,8 +191,9 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         armFenceRecheck(controller);
     };
 
-    auto scheduleTick = [this, &tickScheduled, &frameTime, &heldBack,
-            &armFenceRecheck, &armTick](btl::RunLoop::Controller& controller,
+    auto scheduleTick = [this, &tickScheduled, &tickOnVblank, &tickTimerDue,
+            &frameTime, &heldBack, &armFenceRecheck, &armTick,
+            &syncVblankWakes](btl::RunLoop::Controller& controller,
             DisplayTiming const& timing)
     {
         // A window whose fence signals after this count is a drop the recheck
@@ -146,10 +208,21 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         // Wake for the first present time at or after the earliest window
         // that can render is next due. A saturated or quiesced window
         // schedules nothing -- the fence recheck or a requestFrame() brings it
-        // back.
+        // back -- except that vblank wakes keep running for a saturated one,
+        // and the next wake that finds it renderable ticks.
         auto earliest = earliestFrameTime(timing.period);
         if (!earliest)
+        {
+            if (heldBack != 0 && hasVblankWakes())
+            {
+                tickScheduled = true;
+                tickOnVblank = true;
+                tickTimerDue = std::nullopt;
+                syncVblankWakes();
+            }
+
             return;
+        }
 
         auto due = lastPresent_ + (std::max(*earliest, frameTime) - frameTime);
         armTick(controller, tickTimeFor(due, timing));
@@ -175,20 +248,48 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         return keepRunning;
     };
 
-    tick = [this, &tickScheduled, &tickTimer, &tickTimerDue, &clock,
-            &produceFrame, &scheduleTick](
-            btl::RunLoop::Controller& controller)
+    // A tick presenting at `present`, then the next one scheduled.
+    auto produceTick = [this, &period, &produceFrame, &scheduleTick,
+            &syncVblankWakes](btl::RunLoop::Controller& controller,
+            DisplayTiming const& timing, Clock::time_point present)
+    {
+        ZoneScopedN("frameTick");
+
+        period = timing.period;
+
+        // The present time stays on the measured grid, but `dt` is a whole
+        // number of periods even when the vblank jitters or a resume shifted
+        // the last present time off the grid.
+        auto periods = (present - lastPresent_ + timing.period / 2)
+            / timing.period;
+        auto dt = std::max<Clock::rep>(periods, 1) * timing.period;
+        lastPresent_ = present;
+
+        if (!produceFrame(dt, timing.period))
+        {
+            syncVblankWakes();
+            controller.stop();
+            return;
+        }
+
+        // Reschedule to the earliest window's next-frame time; a saturated
+        // window instead resumes on the fence recheck, so the loop is never
+        // blocked on backpressure.
+        scheduleTick(controller, timing);
+        syncVblankWakes();
+    };
+
+    tick = [this, &tickTimerDue, &clock, &clearTick, &syncVblankWakes,
+            &produceTick](btl::RunLoop::Controller& controller)
     {
         auto aimedAt = tickTimerDue;
-
-        tickScheduled = false;
-        tickTimer.detach();
-        tickTimerDue = std::nullopt;
+        clearTick();
 
         if (pauseCount_ != 0)
+        {
+            syncVblankWakes();
             return;
-
-        ZoneScopedN("frameTick");
+        }
 
         auto timing = currentTiming();
 
@@ -199,25 +300,50 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         if (aimedAt)
             now = std::max(now, *aimedAt + timing.period / 2);
 
-        // The present time stays on the measured grid, but `dt` is a whole
-        // number of periods even when the vblank jitters or a resume shifted
-        // the last present time off the grid.
-        auto present = presentTime(now, timing);
-        auto periods = (present - lastPresent_ + timing.period / 2)
-            / timing.period;
-        auto dt = std::max<Clock::rep>(periods, 1) * timing.period;
-        lastPresent_ = present;
+        produceTick(controller, timing, presentTime(now, timing));
+    };
 
-        if (!produceFrame(dt, timing.period))
+    // A wake's frame presents a period after it, so a wake ticks once that
+    // present time reaches the earliest due window, up to half a period
+    // early. A wake handled late counts from half a period ago.
+    onVblank_ = [this, &tickScheduled, &tickOnVblank, &frameTime, &heldBack,
+            &clock, &clearTick, &syncVblankWakes, &produceTick](
+            btl::RunLoop::Controller& controller, Clock::time_point wake)
+    {
+        if (!tickScheduled || !tickOnVblank)
+            return;
+
+        if (pauseCount_ != 0)
         {
-            controller.stop();
+            clearTick();
+            syncVblankWakes();
             return;
         }
 
-        // Reschedule to the earliest window's next-frame time; a saturated
-        // window instead resumes on the fence recheck, so the loop is never
-        // blocked on backpressure.
-        scheduleTick(controller, timing);
+        auto timing = currentTiming();
+        timing.vblank = wake;
+
+        auto earliest = earliestFrameTime(timing.period);
+        if (!earliest)
+        {
+            if (heldBack == 0)
+            {
+                clearTick();
+                syncVblankWakes();
+            }
+
+            return;
+        }
+
+        auto now = clock.now();
+        auto present = presentTime(std::max(wake, now - timing.period / 2),
+                timing);
+        auto due = lastPresent_ + (std::max(*earliest, frameTime) - frameTime);
+        if (present + timing.period / 2 < due)
+            return;
+
+        clearTick();
+        produceTick(controller, timing, present);
     };
 
     scheduleTick_ = [&wakeTick](btl::RunLoop::Controller& c)
@@ -257,8 +383,15 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
 
     loop_.run();
 
+    if (vblankWakesOn_)
+    {
+        vblankWakesOn_ = false;
+        setVblankWakes(false);
+    }
+
     scheduleTick_ = nullptr;
     stepFrame_ = nullptr;
+    onVblank_ = nullptr;
 }
 
 void PlatformBase::renderDirtyWindows(Frame const& frame,
@@ -436,6 +569,33 @@ PlatformBase::Clock::time_point PlatformBase::tickTimeFor(Clock::time_point due,
 btl::NativeHandle PlatformBase::wakeSource()
 {
     return {};
+}
+
+bool PlatformBase::hasVblankWakes()
+{
+    return false;
+}
+
+void PlatformBase::setVblankWakes(bool)
+{
+}
+
+void PlatformBase::deliverVblank(Clock::time_point time)
+{
+    vblankTime_ = time.time_since_epoch().count();
+
+    if (!vblankPosted_.exchange(true))
+    {
+        loop_.post([this](btl::RunLoop::Controller& controller)
+            {
+                vblankPosted_ = false;
+                if (onVblank_)
+                {
+                    onVblank_(controller,
+                            Clock::time_point(Clock::duration(vblankTime_)));
+                }
+            });
+    }
 }
 
 } // namespace ase

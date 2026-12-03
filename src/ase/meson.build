@@ -71,6 +71,7 @@ elif target_machine.system() == 'windows'
     'src/windows/wglwindow.cpp',
     'src/windows/wgldispatchedcontext.cpp',
     'src/windows/wglframebuffer.cpp',
+    'src/windows/wglvblankwaiter.cpp',
     glsrcs
     ]
 else

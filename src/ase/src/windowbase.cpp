@@ -79,6 +79,16 @@ Cursor WindowBase::getCursor() const
     return genericWindow_.getCursor();
 }
 
+void WindowBase::setTearingAllowed(bool value)
+{
+    tearingAllowed_ = value;
+}
+
+bool WindowBase::isTearingAllowed() const
+{
+    return tearingAllowed_;
+}
+
 Vector2i WindowBase::getSize() const
 {
     return genericWindow_.getSize();

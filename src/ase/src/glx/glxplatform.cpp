@@ -134,6 +134,11 @@ private:
     // The refresh period from GLX_OML_sync_control, re-read at most once a
     // second since the query is an X round trip under the X lock.
     glXGetMscRateOmlProc getMscRate_ = nullptr;
+
+    // GLX_EXT_swap_control, and whether GLX_EXT_swap_control_tear allows a
+    // negative (adaptive) interval.
+    PFNGLXSWAPINTERVALEXTPROC swapInterval_ = nullptr;
+    bool swapControlTear_ = false;
     std::optional<std::chrono::microseconds> period_;
     std::optional<std::chrono::steady_clock::time_point> periodReadAt_;
 };
@@ -243,6 +248,14 @@ GlxPlatform::GlxPlatform(btl::RunLoop& loop) :
         {
             d()->getMscRate_ = (glXGetMscRateOmlProc) glXGetProcAddressARB(
                     (GLubyte const*) "glXGetMscRateOML");
+        }
+
+        if (extensions && std::strstr(extensions, "GLX_EXT_swap_control"))
+        {
+            d()->swapInterval_ = (PFNGLXSWAPINTERVALEXTPROC)
+                glXGetProcAddressARB((GLubyte const*) "glXSwapIntervalEXT");
+            d()->swapControlTear_ = d()->swapInterval_
+                && std::strstr(extensions, "GLX_EXT_swap_control_tear");
         }
 
         d()->configs_ = glXChooseFBConfig(d()->dpy_, DefaultScreen(d()->dpy_),
@@ -587,6 +600,20 @@ void GlxPlatform::swapGlxBuffers(Dispatched, Lock const& /*lock*/,
 {
     ZoneScoped;
     glXSwapBuffers(d()->dpy_, drawable);
+}
+
+int GlxPlatform::glxSwapInterval(bool tearingAllowed) const
+{
+    return tearingAllowed && d()->swapControlTear_ ? -1 : 1;
+}
+
+void GlxPlatform::setGlxSwapInterval(Dispatched,
+        Lock const& /*lock*/,
+        GLXDrawable drawable,
+        int interval)
+{
+    if (d()->swapInterval_)
+        d()->swapInterval_(d()->dpy_, drawable, interval);
 }
 
 void printConfig(Display* dpy, GLXFBConfig& config)

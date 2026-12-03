@@ -65,6 +65,31 @@ PlatformBase::DisplayTiming DummyPlatform::displayTiming()
     return timing;
 }
 
+void DummyPlatform::setVblankWakesEnabled(bool enabled)
+{
+    wakesEnabled_ = enabled;
+}
+
+bool DummyPlatform::areVblankWakesOn() const
+{
+    return wakesOn_;
+}
+
+void DummyPlatform::vblank(Clock::time_point time)
+{
+    deliverVblank(time);
+}
+
+bool DummyPlatform::hasVblankWakes()
+{
+    return wakesEnabled_;
+}
+
+void DummyPlatform::setVblankWakes(bool on)
+{
+    wakesOn_ = on;
+}
+
 std::vector<std::weak_ptr<WindowBase>>& DummyPlatform::getRenderWindows()
 {
     return renderWindows_;
