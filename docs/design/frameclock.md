@@ -46,7 +46,7 @@ The platform **reconciles** declared windows against available surfaces:
 When the surface is absent (backgrounded), the **logical window persists** and
 the platform produces no frames for it, so rendering simply pauses; it resumes
 when the surface reattaches. A minimised desktop window is the same case (see
-[The cut](#the-cut-proposed-awaiting-owner-decision)). This is why
+[The cut](#the-cut)). This is why
 *declare-and-reconcile* beats imperative window creation: the platform matches
 intent against reality instead of assuming it can conjure OS windows.
 
@@ -70,7 +70,8 @@ intent against reality instead of assuming it can conjure OS windows.
    `Platform::run` callback counts from the previous tick.
 4. **The frame timeline is monotonic and excludes pauses.** Time never goes
    backwards. A paused interval is not frame time; a step advances time by
-   exactly the caller's `dt`; a stall beyond the platform's cap is dropped.
+   exactly the caller's `dt`. A stall is frame time like any other gap; no
+   cap drops it.
 5. **Windows are independent.** Each window is paced as the platform decides.
    The contract promises neither that two windows render on the same frames
    nor that they see the same time.
@@ -131,7 +132,7 @@ never owns iteration, so the mobile `RunLoopImpl`-as-adapter story holds.
 
 Common to all desktop backends: every tick the platform queries the refresh
 period and computes the tick's intended present time `P` on the vblank grid, so
-`dt = P - P_prev = k * period` with `k >= 1`, capped as today, with `P_prev`
+`dt = P - P_prev = k * period` with `k >= 1`, with `P_prev`
 shifted past paused intervals. Frame time stays the running sum of `dt`, so the
 one-timeline invariant holds.
 
@@ -324,7 +325,7 @@ the pipeline never queues more than N frames deep and never stalls the loop thre
 The cost is a touch of latency the frame after a stall actually resolves - an
 acceptable trade for a responsive loop.
 
-## The cut (proposed, awaiting owner decision)
+## The cut
 
 A **cut** is an interval in which a window is not rendered although it lives:
 minimised (decided: minimised windows are not rendered), later also fully
@@ -344,19 +345,9 @@ tick's `dt` is capped at four frame steps or the scheduled wait, and a pause is
 excluded exactly (`src/ase/src/platformbase.cpp`). `bqui::Window` exposes a
 title, `onClose` and `close`, and no state (`src/bqui/include/bqui/window.h`).
 
-**Options.**
-
-- (a) **Drop the cut from `dt`**, as stalls and pauses are dropped: the first
-  frame after a cut is treated like a window's first frame and gets the tick's
-  `dt`. Its time is the current timeline time, so animations that read absolute
-  time (avg's) land where they would have been. Optionally the frame also
-  carries a discontinuity flag.
-- (b) **Report the state**: the platform tells the window it is suspended or
-  resumed, and `bqui::Window` exposes that as a signal app code can observe
-  (pause a video, stop polling).
-- (c) **Both.**
-
-**Recommendation: (c), with the frame saying whether it is continuous.**
+**Decided: the frame says whether it is continuous, and the window reports
+its state.** Dropping the cut from `dt`, as stalls were dropped, was rejected:
+`dt` stays honest and the flag tells a consumer when not to step across it.
 
 1. A window that is cut is skipped by the scheduler and by rendering, and does
    not count as wanting frames. So when every window is cut the loop idles.
@@ -382,11 +373,6 @@ title, `onClose` and `close`, and no state (`src/bqui/include/bqui/window.h`).
    `UnmapNotify` / `MapNotify`, since iconifying unmaps a window (unverified
    across window managers); on mobile the surface detaching and reattaching.
    Occlusion is left for later.
-
-Open within this proposal: the platform's stall cap (rule 4) drops time when a
-frame overruns by more than a few periods. With an honest `dt` and the flag the
-cap may no longer be needed; until that is decided, a frame that had time
-dropped is not continuous.
 
 The mobile case is the same mechanism: a backgrounded app has every window cut,
 so the loop idles and each window reports suspended, then resumed.
@@ -453,8 +439,9 @@ the public API.
 5. **Multi-monitor.** Window-to-display mapping, the main display as the
    fastest one with a window wanting frames, per-window divisors, invalidation
    on display changes. Needs two monitors at different rates.
-6. **The cut**, once decided: detect minimise, skip cut windows, the window
-   state signal.
+6. **Continuity and the cut.** The continuity flag and the removal of the
+   stall cap can go with stage 1. Then: detect minimise, skip cut windows, the
+   window state signal.
 
 Later: predicted `P` from `nextEstimatedFrameTime` or Wayland presentation
 feedback; occlusion; per-window time; the variable-rate policy.
