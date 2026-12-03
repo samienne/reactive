@@ -117,8 +117,8 @@ loop blocks on it alongside everything else. Two things make it special:
 2. **It is armed only while a frame is pending.** Unlike a socket ("ready when
    data arrives"), a vblank wake is only wanted when a frame is pending.
    The platform arms it while any window has a frame pending; after a frame
-   renders with nothing more wanted, it
-   disarms and the loop stops waking on it. That arm/disarm *is* the on-demand
+   renders with nothing more wanted, it disarms and the loop stops waking on
+   it. That arm/disarm *is* the on-demand
    mechanism.
 
 | platform | pacing source |
