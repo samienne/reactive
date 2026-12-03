@@ -37,6 +37,14 @@ namespace
 
         return origin + (n + 1) * period;
     }
+
+    // The point of the grid of `period` through `origin` nearest to `t`.
+    Clock::time_point nearestGridPoint(Clock::time_point t,
+            Clock::time_point origin,
+            std::chrono::microseconds period)
+    {
+        return gridPointAfter(t - period / 2, origin, period);
+    }
 } // namespace
 
 PlatformBase::PlatformBase(btl::RunLoop& loop) :
@@ -49,6 +57,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     Clock clock;
     lastPresent_ = clock.now();
     pausedAt_ = lastPresent_;
+    lastVblank_ = 0;
 
     std::chrono::microseconds frameTime{ 0 };
     std::chrono::microseconds period = currentTiming().period;
@@ -316,9 +325,8 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         produceTick(controller, timing, presentTime(now, timing));
     };
 
-    // A wake ticks only when its frame can present at the next vblank, which
-    // the last frame has not taken, and reaches the earliest due window. A
-    // wake handled late counts from half a period ago.
+    // A wake is snapped to the display's vblank grid when it has one, so
+    // its latency cannot make it take a vblank the last frame already took.
     onVblank_ = [this, &tickScheduled, &tickOnVblank, &frameTime, &heldBack,
             &clock, &cancelTick, &syncVblankWakes, &produceTick](
             btl::RunLoop::Controller& controller, Clock::time_point wake)
@@ -334,7 +342,11 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         }
 
         auto timing = currentTiming();
-        timing.vblank = wake;
+        auto vblank = wake;
+        if (timing.vblank)
+            vblank = nearestGridPoint(wake, *timing.vblank, timing.period);
+
+        timing.vblank = vblank;
 
         auto earliest = earliestFrameTime(timing.period);
         if (!earliest)
@@ -349,9 +361,9 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         }
 
         auto now = clock.now();
-        auto handled = std::max(wake, now - timing.period / 2);
+        auto handled = std::max(vblank, now - timing.period / 2);
         auto present = presentTime(handled, timing);
-        if (present != gridPointAfter(handled, wake, timing.period))
+        if (present != gridPointAfter(handled, vblank, timing.period))
             return;
 
         if (frameTime + dtUntil(present, timing.period) < *earliest)

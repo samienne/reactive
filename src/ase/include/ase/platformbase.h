@@ -162,9 +162,8 @@ namespace ase
         Clock::time_point presentTime(Clock::time_point t,
                 DisplayTiming const& timing) const;
 
-        // The whole number of periods, at least one, from the last present
-        // time to `present`, so `dt` stays on the grid when the vblank
-        // jitters or a resume shifted the last present time off it.
+        // The rounded whole number of periods, at least one, from the last
+        // present time to `present`.
         std::chrono::microseconds dtUntil(Clock::time_point present,
                 std::chrono::microseconds period) const;
 

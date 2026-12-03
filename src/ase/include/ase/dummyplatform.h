@@ -65,6 +65,11 @@ namespace ase
          */
         void vblank(Clock::time_point time);
 
+        /**
+         * @brief The intended present time of the last frame.
+         *
+         * Loop thread only.
+         */
         using PlatformBase::lastPresentTime;
 
     protected:

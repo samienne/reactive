@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <thread>
 
 struct IDXGIOutput;
@@ -34,7 +35,8 @@ namespace ase
         /**
          * @brief Whether the waiter has a working vblank source.
          *
-         * Any thread. False until the waiter thread has opened one.
+         * Any thread. A newly opened source counts only once a wait on it
+         * has blocked and succeeded.
          */
         bool isAvailable() const;
 
@@ -61,6 +63,10 @@ namespace ase
 
         // Waits while armed until stopped (true) or the wakes fail (false).
         bool pace();
+
+        // One vblank wait: its wake time, or nullopt when it failed or did
+        // not block.
+        std::optional<Clock::time_point> wake();
 
         // One vblank wait; false when it failed.
         bool waitForVblank();

@@ -115,7 +115,14 @@ void VblankWaiter::run()
 
     for (;;)
     {
-        if (openSource())
+        bool proven = openSource() && wake();
+        if (WaitForSingleObject(stopEvent_, 0) == WAIT_OBJECT_0)
+        {
+            closeSource();
+            return;
+        }
+
+        if (proven)
         {
             available_ = true;
             bool stopped = pace();
@@ -155,13 +162,11 @@ bool VblankWaiter::pace()
             return true;
         }
 
-        auto start = Clock::now();
-        bool ok = waitForVblank();
+        auto woke = wake();
         if (WaitForSingleObject(stopEvent_, 0) == WAIT_OBJECT_0)
             return true;
 
-        auto now = Clock::now();
-        if (!ok || now - start < kMinVblankWait)
+        if (!woke)
         {
             if (++badWakes >= kMaxBadWakes)
                 return false;
@@ -170,8 +175,20 @@ bool VblankWaiter::pace()
         }
 
         badWakes = 0;
-        onVblank_(now);
+        onVblank_(*woke);
     }
+}
+
+std::optional<VblankWaiter::Clock::time_point> VblankWaiter::wake()
+{
+    auto start = Clock::now();
+    bool ok = waitForVblank();
+
+    auto now = Clock::now();
+    if (!ok || now - start < kMinVblankWait)
+        return std::nullopt;
+
+    return now;
 }
 
 bool VblankWaiter::waitForVblank()

@@ -1083,9 +1083,9 @@ TEST(headlessApp, aVblankWakeTicksOnlyForAFrameThatReachesItsDueTime)
     auto context = platform.makeRenderContext();
     auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
 
-    // The wakes come 0.4 periods after the grid of the first frame, so the
-    // first wake's frame would present 1.4 periods after it, short of the
-    // window's due time.
+    // The wakes come 0.4 periods after the vblank grid and snap back to it,
+    // so the first wake's frame would present a period after the first
+    // frame, short of the window's due time.
     constexpr std::chrono::microseconds kPeriod{ 40000 };
     auto origin = Clock::now();
     dummy.setRefreshPeriod(kPeriod);
@@ -1121,7 +1121,61 @@ TEST(headlessApp, aVblankWakeTicksOnlyForAFrameThatReachesItsDueTime)
     ASSERT_EQ(2u, frames.size());
     EXPECT_EQ(2 * kPeriod, frames[1] - frames[0]);
     ASSERT_TRUE(wake.has_value());
-    EXPECT_EQ(*wake + kPeriod, *present);
+    EXPECT_EQ(*wake - kPeriod * 4 / 10 + kPeriod, *present);
+}
+
+TEST(headlessApp, aLateVblankWakeGivesOneFramePerVblank)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto& dummy = platform.getImpl<ase::DummyPlatform>();
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    // The first frame presents on the vblank a period after the start. Every
+    // wake comes 0.8 periods after a vblank, the first one before that
+    // present time, so without snapping it would give a second frame 0.8
+    // periods after the first.
+    constexpr std::chrono::microseconds kPeriod{ 40000 };
+    auto origin = Clock::now();
+    dummy.setRefreshPeriod(kPeriod);
+    dummy.setVblank(origin);
+    dummy.setVblankWakesEnabled(true);
+
+    LoopVblanks vblanks(loop, dummy, origin - kPeriod * 2 / 10, kPeriod);
+
+    int frames = 0;
+    window.setFrameCallback([&](ase::Frame const&)
+            -> std::optional<std::chrono::microseconds>
+            {
+                if (++frames < 6)
+                    return std::chrono::microseconds(0);
+
+                stopLoop(loop);
+                return std::nullopt;
+            });
+
+    std::vector<Clock::time_point> presents;
+    std::vector<std::chrono::microseconds> dts;
+    platform.run([&](ase::Frame const& frame)
+            {
+                presents.push_back(dummy.lastPresentTime());
+                dts.push_back(frame.dt);
+                return true;
+            });
+
+    ASSERT_EQ(6, frames);
+    ASSERT_EQ(6u, presents.size());
+    for (std::size_t i = 0; i < presents.size(); ++i)
+    {
+        EXPECT_EQ(Clock::duration::zero(),
+                (presents[i] - origin) % kPeriod);
+        if (i != 0)
+        {
+            EXPECT_GE(presents[i] - presents[i - 1], kPeriod);
+            EXPECT_EQ(presents[i] - presents[i - 1], dts[i]);
+        }
+    }
 }
 
 TEST(headlessApp, aTickWaitingForAVblankWakeThatNeverComesStillRuns)
