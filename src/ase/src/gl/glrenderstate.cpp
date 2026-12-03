@@ -288,6 +288,11 @@ void GlRenderState::setViewport(Dispatched, Vector2i size)
     }
 }
 
+void GlRenderState::invalidateTextures(Dispatched)
+{
+    activeTextures_.clear();
+}
+
 void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         CommandBuffer&& commands)
 {
@@ -300,6 +305,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
     }
 
     boundFramebuffer_ = nullptr;
+    boundUniformSet_ = nullptr;
     for (auto i = commands.begin(); i != commands.end(); ++i)
     {
         RenderCommand& renderCommand = *i;
@@ -428,6 +434,8 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
             auto&& uploadCommand = std::get<TextureUploadCommand>(renderCommand);
             auto&& glTexture = uploadCommand.target.getImpl<GlTexture>();
 
+            gl.glActiveTexture(GL_TEXTURE0);
+
             glTexture.setData(
                     d,
                     gl,
@@ -484,38 +492,36 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         else
             count = vertexBuffer.getSize() / pipeline.getVertexSpec().getStride();
 
-        // Set blend
+        bool const depthWrite = !pipeline.isBlendEnabled();
+        if (enableDepthWrite_ != depthWrite)
+        {
+            enableDepthWrite_ = depthWrite;
+            glDepthMask(depthWrite ? GL_TRUE : GL_FALSE);
+        }
+
         if (blendEnabled_ != pipeline.isBlendEnabled())
         {
-            if (pipeline.isBlendEnabled())
+            blendEnabled_ = pipeline.isBlendEnabled();
+            if (blendEnabled_)
             {
-                if (enableDepthWrite_)
-                {
-                    glDepthMask(GL_FALSE);
-                    enableDepthWrite_ = false;
-                }
                 glEnable(GL_BLEND);
             }
             else
             {
-                if (!enableDepthWrite_)
-                {
-                    glDepthMask(GL_TRUE);
-                    enableDepthWrite_ = true;
-                }
                 glDisable(GL_BLEND);
             }
+        }
 
-            if (pipeline.isBlendEnabled() &&
-                    (srcFactor_ != blendModeToGl(pipeline.getSrcFactor())
-                     || dstFactor_ != blendModeToGl(pipeline.getDstFactor())))
+        if (blendEnabled_)
+        {
+            GLenum const src = blendModeToGl(pipeline.getSrcFactor());
+            GLenum const dst = blendModeToGl(pipeline.getDstFactor());
+            if (srcFactor_ != src || dstFactor_ != dst)
             {
-                srcFactor_ = blendModeToGl(pipeline.getSrcFactor());
-                dstFactor_ = blendModeToGl(pipeline.getDstFactor());
+                srcFactor_ = src;
+                dstFactor_ = dst;
                 glBlendFunc(srcFactor_, dstFactor_);
             }
-
-            blendEnabled_ = pipeline.isBlendEnabled();
         }
 
         // Set Textures
