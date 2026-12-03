@@ -583,13 +583,7 @@ AnimationGuard::AnimationGuard(AppDeferred& app,
     options_(options)
 {
     for (auto& impl : app_->windowBridges_)
-    {
-        impl->makeTransaction(
-                std::chrono::milliseconds(0),
-                true,
-                std::nullopt
-                );
-    }
+        impl->makeAnimationTransaction(std::nullopt);
 }
 
 AnimationGuard::~AnimationGuard()
@@ -598,13 +592,7 @@ AnimationGuard::~AnimationGuard()
         return;
 
     for (auto& impl : app_->windowBridges_)
-    {
-        impl->makeTransaction(
-                std::chrono::milliseconds(0),
-                true,
-                options_
-                );
-    }
+        impl->makeAnimationTransaction(options_);
 }
 
 App app()

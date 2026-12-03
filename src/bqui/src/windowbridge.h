@@ -64,14 +64,8 @@ public:
 
     ~WindowBridge() override;
 
-    void makeTransaction(
-            std::chrono::microseconds dt,
-            bool continuous,
-            std::optional<avg::AnimationOptions> const& animationOptions
-            );
-
-    std::optional<bq::signal::signal_time_t> frame(
-            std::chrono::microseconds dt);
+    void makeAnimationTransaction(
+            std::optional<avg::AnimationOptions> const& animationOptions);
 
     std::optional<std::chrono::microseconds> onFrame(ase::Frame const& frame);
 
@@ -106,6 +100,11 @@ private:
 
     void wake();
 
+    void makeTransaction(
+            bool continuous,
+            std::optional<avg::AnimationOptions> const& animationOptions
+            );
+
     std::shared_ptr<WakeTarget> wakeTarget_;
     pmr::unsynchronized_pool_resource memoryPool_;
     pmr::memory_resource* memory_;
@@ -134,6 +133,10 @@ private:
     avg::Drawing drawing_;
     std::optional<std::chrono::milliseconds> nextUpdate_;
     std::atomic<bool> needsUpdate_{true};
+    // When the signal contexts were last updated, and whether that update ran
+    // on the window's last frame and asked for the next one.
+    std::optional<std::chrono::microseconds> transactionTime_;
+    bool transactionAskedNext_ = false;
     // The constructor evaluates the instance; the first transaction takes it.
     bool firstTransaction_ = true;
     bool animating_ = true;

@@ -242,8 +242,14 @@ void WindowBridge::wake()
     aseWindow.requestFrame();
 }
 
+void WindowBridge::makeAnimationTransaction(
+        std::optional<avg::AnimationOptions> const& animationOptions)
+{
+    bool const sameFrame = transactionTime_ == timer_;
+    makeTransaction(sameFrame, animationOptions);
+}
+
 void WindowBridge::makeTransaction(
-        std::chrono::microseconds dt,
         bool continuous,
         std::optional<avg::AnimationOptions> const& animationOptions
         )
@@ -251,6 +257,11 @@ void WindowBridge::makeTransaction(
     ZoneScoped;
 
     auto timer = std::chrono::duration_cast<std::chrono::milliseconds>(timer_);
+
+    auto dt = transactionTime_
+        ? timer_ - *transactionTime_
+        : std::chrono::microseconds(0);
+    transactionTime_ = timer_;
 
     bq::signal::FrameInfo frameInfo(getNextFrameId(), dt, continuous);
 
@@ -346,14 +357,6 @@ void WindowBridge::makeTransaction(
     }
 }
 
-std::optional<bq::signal::signal_time_t> WindowBridge::frame(
-        std::chrono::microseconds dt)
-{
-    ZoneScoped;
-
-    return onFrame({ timer_, dt, false });
-}
-
 std::optional<std::chrono::microseconds> WindowBridge::onFrame(
         ase::Frame const& frame)
 {
@@ -371,8 +374,13 @@ std::optional<std::chrono::microseconds> WindowBridge::onFrame(
             timer_);
 
     bool updateDue = nextUpdate_ && *nextUpdate_ <= timer;
-    if (needsUpdate_.exchange(false) || updateDue)
-        makeTransaction(frame.dt, frame.continuous, std::nullopt);
+    bool const transact = needsUpdate_.exchange(false) || updateDue;
+    if (transact)
+    {
+        makeTransaction(frame.continuous && transactionAskedNext_,
+                std::nullopt);
+    }
+    transactionAskedNext_ = transact && needsUpdate_;
 
     if (animating_)
     {

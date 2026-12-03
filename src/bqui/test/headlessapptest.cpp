@@ -11,6 +11,7 @@
 #include <bq/signal/input.h>
 #include <bq/signal/signal.h>
 #include <bq/signal/signalcontext.h>
+#include <bq/signal/wrap.h>
 
 #include <ase/platform.h>
 #include <ase/cursor.h>
@@ -32,7 +33,9 @@
 #include <cstdint>
 #include <functional>
 #include <future>
+#include <memory>
 #include <optional>
+#include <string>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -171,6 +174,46 @@ namespace
     {
         return { frame.time.count(), frame.dt.count(), frame.continuous };
     }
+
+    using SeenUpdate = std::pair<std::int64_t, bool>;
+
+    // A constant title that records the frame of every update it gets.
+    class UpdateRecorder
+    {
+    public:
+        struct DataType
+        {
+        };
+
+        explicit UpdateRecorder(
+                std::shared_ptr<std::vector<SeenUpdate>> updates) :
+            updates_(std::move(updates))
+        {
+        }
+
+        DataType initialize(bq::signal::DataContext&,
+                bq::signal::FrameInfo const&) const
+        {
+            return {};
+        }
+
+        bq::signal::SignalResult<std::string> evaluate(
+                bq::signal::DataContext&, DataType const&) const
+        {
+            return bq::signal::SignalResult<std::string>(std::string("Test"));
+        }
+
+        bq::signal::UpdateResult update(bq::signal::DataContext&, DataType&,
+                bq::signal::FrameInfo const& frame)
+        {
+            updates_->emplace_back(frame.getDeltaTime().count(),
+                    frame.isContinuous());
+            return { false };
+        }
+
+    private:
+        std::shared_ptr<std::vector<SeenUpdate>> updates_;
+    };
 } // namespace
 
 TEST(headlessApp, runsAndExitsWithNoWindow)
@@ -611,6 +654,37 @@ TEST(headlessApp, aFrameRequestedInTheFrameBeforeIsContinuous)
     EXPECT_EQ(expected, frames);
 }
 
+TEST(headlessApp, aDelayWithinALongerStepIsContinuous)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    std::vector<SeenFrame> frames;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(seen(frame));
+                return std::chrono::milliseconds(50);
+            });
+
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                auto token = platform.pause();
+                for (int i = 0; i < 3; ++i)
+                    token.step(std::chrono::milliseconds(100));
+                controller.stop();
+            });
+
+    platform.run([](ase::Frame const&) { return true; });
+
+    std::vector<SeenFrame> expected{
+        { 100000, 100000, false }, { 200000, 100000, true },
+        { 300000, 100000, true } };
+    EXPECT_EQ(expected, frames);
+}
+
 TEST(headlessApp, aStallIsFrameTime)
 {
     btl::RunLoop loop;
@@ -871,6 +945,74 @@ namespace
         return { shownBefore, shownAfter };
     }
 } // namespace
+
+TEST(headlessApp, anUpdateAfterAnimationOnlyFramesCountsFromTheLastUpdate)
+{
+    bq::signal::Collection<std::string> items;
+    {
+        auto transaction = items.write();
+        transaction.pushBack("stays");
+        transaction.pushBack("leaves");
+    }
+
+    auto rows = bq::signal::forEach(items,
+            [](bq::signal::AnySignal<std::string> text, std::uint64_t)
+                -> AnyWidget
+            {
+                return label(std::move(text))
+                    | modifier::transition(modifier::transitionLeft());
+            });
+
+    auto updates = std::make_shared<std::vector<SeenUpdate>>();
+
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+
+    App app;
+    app.platform(platform);
+    app.addWindow(window(bq::signal::wrap(UpdateRecorder(updates))),
+            vbox(std::move(rows)));
+
+    std::size_t updatesBefore = 0;
+    std::size_t updatesDuring = 0;
+    std::uint64_t framesBefore = 0;
+    std::uint64_t framesAfter = 0;
+
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                auto token = platform.pause();
+                stepUntilNoFrame(app, token);
+
+                {
+                    auto guard = app.withAnimation(avg::AnimationOptions{
+                            std::chrono::milliseconds(100),
+                            avg::curve::linear });
+                    auto transaction = items.write();
+                    transaction.erase(transaction.items().begin() + 1);
+                }
+
+                token.step(kFrameStep);
+                updatesBefore = updates->size();
+                framesBefore = test::FrameDriver::windowFrames(app, 0);
+
+                for (int i = 0; i < 3; ++i)
+                    token.step(kFrameStep);
+                updatesDuring = updates->size();
+
+                items.write().pushBack("arrives");
+                token.step(kFrameStep);
+                framesAfter = test::FrameDriver::windowFrames(app, 0);
+                controller.stop();
+            });
+
+    app.run();
+
+    ASSERT_EQ(updatesBefore, updatesDuring);
+    ASSERT_EQ(updatesBefore + 1, updates->size());
+    ASSERT_EQ(framesBefore + 4, framesAfter);
+    SeenUpdate expected{ 4 * kFrameStep.count(), false };
+    EXPECT_EQ(expected, updates->back());
+}
 
 TEST(headlessApp, leavingNodeIsRemovedWhenItsTransitionEnds)
 {

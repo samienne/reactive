@@ -30,7 +30,8 @@ namespace ase
     class RenderContext;
     class RenderQueue;
 
-    /** @brief A frame's time on the frame timeline.
+    /**
+     * @brief A frame's time on the frame timeline.
      *
      * A window's frame counts `dt` from that window's previous frame; the
      * `Platform::run` callback's frame counts it from the previous tick.
@@ -40,9 +41,13 @@ namespace ase
         std::chrono::microseconds time;
         std::chrono::microseconds dt;
 
-        /** Whether the window asked for this frame in its previous frame,
-         * with no idle time in between. Always false for the first frame and
-         * for the `Platform::run` callback. */
+        /**
+         * @brief Whether the window asked for this frame in its previous
+         * frame, with no idle time in between.
+         *
+         * Always false for the first frame and for the `Platform::run`
+         * callback.
+         */
         bool continuous = false;
     };
 

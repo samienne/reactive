@@ -152,7 +152,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
     {
         frameTime += dt;
 
-        Frame frame{ frameTime, dt, false };
+        Frame frame{ frameTime, dt };
 
         bool keepRunning;
         {
@@ -302,12 +302,12 @@ Frame PlatformBase::windowFrame(WindowBase const& window,
 {
     auto last = window.lastFrameTime();
     if (!last)
-        return Frame{ tick.time, tick.dt, false };
+        return Frame{ tick.time, tick.dt };
 
-    // A frame asked for within one frame step continues the previous one
-    // however late it comes; a later frame asked for leaves idle time between.
+    // However late the frame comes, asking for it by the next tick is enough.
     auto asked = window.askedFrameTime();
-    bool continuous = asked && *asked <= *last + frameStep_;
+    auto nextTick = *last + std::max(frameStep_, tick.dt);
+    bool continuous = asked && *asked <= nextTick;
 
     return Frame{ tick.time, tick.time - *last, continuous };
 }

@@ -28,8 +28,10 @@ namespace bq::signal
             return dt_;
         }
 
-        /** @brief Whether this frame continues the previous one with no idle
-         * time in between, so `dt` can be stepped across. */
+        /**
+         * @brief Whether this frame continues the previous one with no idle
+         * time in between, so `dt` can be stepped across.
+         */
         inline bool isContinuous() const
         {
             return continuous_;
