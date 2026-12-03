@@ -8,7 +8,7 @@
 > (2026-07-29). The frame contract, desktop pacing and the cut were revised on
 > 2026-12-03 and are ahead of the code; [Implemented today and
 > planned](#implemented-today-and-planned) says which parts exist, and its
-> claims about today's code were checked against `f1dc6dfb` (2026-12-03).
+> claims about today's code were checked against `f09efca8` (2026-12-03).
 
 ## Why
 
@@ -442,29 +442,31 @@ time is a change of policy, not of structure.
 **Implemented:** on-demand frames (`requestFrame`, the frame callback's delay,
 `observe`, idle sleep); fence backpressure, polled; one frame timeline across
 run, pause, step and resume, with no cap on `dt`; per-window signal contexts.
-Stage 1: a window's `dt` counts from its own last frame (the tick's `dt` for
-a first frame), and the frame carries the continuity flag. A frame is
-continuous when the window's previous callback asked for its next frame by
-the next tick, that is within the longer of one frame step and the tick's
-`dt` (a delay up to that, or `requestFrame` during the callback), however
-late it comes: a stall or fence backpressure delays it but leaves it
-continuous, with the delay in `dt`. The `Platform::run` callback's frame is
-never continuous. A window's signal contexts are updated only on some of its
-frames, so bqui gives their `FrameInfo` its own `dt`, counted from their last
-update, and marks it continuous only when that update ran on the window's
+Stage 1: a window's `dt` counts from its own last frame (the tick's `dt` for a
+first frame), and the frame carries the continuity flag. A frame is continuous
+when the window's previous callback asked for its next frame, that is a delay
+of at most one period or `requestFrame` during the callback, however late it
+comes: a stall, fence backpressure or a long step delays it but leaves it
+continuous, with the delay in `dt`. A longer delay is never continuous, so the
+flag does not depend on other windows' cadence. The `Platform::run` callback's
+frame is never continuous. A window's signal contexts are updated only on some
+of its frames, so bqui gives their `FrameInfo` its own `dt`, counted from their
+last update, and marks it continuous only when that update ran on the window's
 previous frame and asked for this one. Nothing consumes `dt` in the toolkit
 today (avg reads absolute time), so the per-window `dt` is latent.
 Stage 2: the period is a per-tick query of the backend's display timing (the
 `PlatformBase::displayTiming` hook), and every tick's `P` lies on the grid by
-the timer path above, so `dt` is a whole number of periods; the continuity
-rule's frame step is the tick's period. WGL reads the period and the vblank
-phase from `DwmGetCompositionTimingInfo` every tick, which gives the
-composition rate, not a per-window one; without it, the fastest
-`EnumDisplaySettings` rate among the windows' monitors, re-read at most once a
-second, then 60 Hz. GLX reads `glXGetMscRateOML` for each window at most once a
-second under the X lock and takes the fastest, else 60 Hz, with no phase;
-this is unverified at runtime, since CI only compiles it. The dummy platform
-has a fixed period that a test can change.
+the timer path above. `dt` is the rounded number of periods since the last
+present, at least one, so it stays whole when the vblank jitters and after a
+resume; a step's `dt` is the caller's. The continuity rule's period is the
+tick's. A period that is not positive falls back to the 60 Hz default. WGL
+reads the period and the vblank phase from `DwmGetCompositionTimingInfo` every
+tick, which gives the composition rate, not a per-window one; without it, the
+fastest `EnumDisplaySettings` rate among the windows' monitors, re-read at most
+once a second, then 60 Hz. GLX reads `glXGetMscRateOML` for each window at most
+once a second under the X lock and takes the fastest, else 60 Hz, with no
+phase. The dummy platform has a fixed period and an optional vblank that a test
+can set.
 
 **Not implemented:** vblank wakes; the timer fallback is the only pacing, and
 the only real vblank alignment is the blocking swap at interval -1 on the GL
@@ -472,11 +474,11 @@ dispatcher. No backend predicts `P` beyond the grid. The `ase` window has no
 tearing preference. Minimised windows are neither detected nor skipped, and
 `bqui::Window` reports no state.
 
-**Stages.** Each is separately mergeable. Stages 1 and 2 (above) are done;
-2 is checked on CI for the dummy path only, the backends by hand (Tracy on a
-high-rate monitor). Stages 3-5 are platform-internal; stage 6 adds the
-suspended signal to `bqui::Window` and clears the continuity flag across a
-cut.
+**Stages.** Each is separately mergeable. Stages 1 and 2 (above) are done; 2 is
+checked on CI for the dummy path only. The WGL path builds but has not yet been
+run windowed; the GLX path is unverified even as a compile. Stages 3-5 are
+platform-internal; stage 6 adds the suspended signal to `bqui::Window` and
+clears the continuity flag across a cut.
 
 3. **Windows waiter.** Compositor clock with the `WaitForVBlank` fallback and
    the guards; interval 0 while it paces, and the `ase` window's tearing

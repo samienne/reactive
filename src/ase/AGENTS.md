@@ -6,8 +6,8 @@
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28); the per-window `dt`, continuity
 and uncapped `dt` note against `fe8460b5` (2026-12-03), its continuity rule
-against `a1e249c7` (2026-12-03); the display timing and grid-aligned frame
-time note against `f1dc6dfb` (2026-12-03).*
+against `f09efca8` (2026-12-03); the display timing and grid-aligned frame
+time note against `f09efca8` (2026-12-03).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -70,26 +70,29 @@ are in the top-level `docs/`.
   fence recheck below brings back), renders and presents through the context the
   window carries, and fences on the window's own queue — so `run` names no
   `RenderContext` of its own. A backend supplies only what differs through
-  protected virtuals: the `displayTiming()` (the refresh period and, where
-  known, a recent vblank; queried every tick and never cached, since the period
-  can change between frames: WGL reads DWM, GLX `glXGetMscRateOML` once a
-  second, dummy a fixed period settable through `setRefreshPeriod`; the frame
-  *rate* is per-window — the loop schedules to the earliest of the windows'
-  `nextFrameTime`, not a platform cap — and the dummy queue signals fences on
-  submit), the OS `wakeSource()` (read once at loop start), and the live
+  protected virtuals: `displayTiming()` (the refresh period and, where known, a
+  recent vblank), the OS `wakeSource()` (read once at loop start), and the live
   `getRenderWindows()` list (re-read every tick, since windows open and close
-  during a run); there is no `Session`. A tick's time is its intended present
-  time on the vblank grid (`PlatformBase::presentTime`): the first grid point
-  after the tick and after the last frame's, the grid running through the
-  vblank or, when none is known, through the last frame's present time. So a
-  tick's `dt` is a whole number of periods while the period holds, and the loop
-  aims its timer one period before the present time it wants
-  (`tickTimeFor`); a timer tick counts as on time up to half a period either
-  side. A wake (`requestFrame`, an OS event, the fence recheck) cuts a pending
-  timer short, but never to sooner than the last frame's present time (the
-  earliest tick that can present after it), so the fence wakes cannot run an
-  animating window past the cadence; after idle that time is past, so the
-  first frame runs at once and presents at the next grid point.
+  during a run); there is no `Session`. The display timing is queried every
+  tick and never cached, since the period can change between frames: WGL reads
+  DWM, GLX `glXGetMscRateOML` once a second, and the dummy a fixed period and
+  an optional vblank that a test sets (`setRefreshPeriod`, `setVblank`). A
+  period that is not positive falls back to the default. The frame *rate* is
+  per-window: the loop schedules to the earliest of the windows'
+  `nextFrameTime`, not a platform cap. The dummy queue signals fences on
+  submit. A tick's time is its intended present time on the vblank grid
+  (`PlatformBase::presentTime`): the first grid point after the tick and after
+  the last frame's, the grid running through the vblank or, when none is
+  known, through the last frame's present time. A tick's `dt` is the number of
+  periods from the last present time to this one, rounded and at least one, so
+  it stays whole when the vblank jitters or a resume shifted the last present
+  time off the grid. The loop aims its timer one period before the present
+  time it wants (`tickTimeFor`); a timer tick counts as on time up to half a
+  period either side. A wake (`requestFrame`, an OS event, the fence recheck)
+  cuts a pending timer short, but never to sooner than the last frame's present
+  time (the earliest tick that can present after it), so the fence wakes cannot
+  run an animating window past the cadence; after idle that time is past, so
+  the first frame runs at once and presents at the next grid point.
   Nothing wakes the loop when a fence signals: while a window wants a frame but
   has no free slot, a `kFenceRecheckInterval` (1 ms) timer recounts such windows
   and wakes the loop when the count drops; it is not armed otherwise. So a frame
@@ -99,11 +102,11 @@ are in the top-level `docs/`.
   differs from the tick's (`PlatformBase::windowFrame`): its `dt` counts from
   that window's own last frame, so it includes ticks it sat out, and a first
   frame gets the tick's `dt`. `Frame::continuous` is true when the window's
-  previous frame callback asked for its next frame by the next tick, within
-  the longer of the period and the tick's `dt` (a delay up to that, or
-  `requestFrame` during the callback), however late the frame comes (a stall,
-  fence backpressure); it is false for a first frame, after a longer delay or
-  a quiesce, and for the `run` callback's tick frame.
+  previous frame callback asked for its next frame: a delay of at most one
+  period, or `requestFrame` during the callback. It stays true however late
+  the frame comes (a stall, fence backpressure, a long step), and depends on
+  no other window. It is false for a first frame, after a longer delay or a
+  quiesce, and for the `run` callback's tick frame.
   Steps follow the same rules on the stepped timeline. Manual driving
   is a `Platform::pause()` RAII token (`PauseToken`) whose `step(dt)` produces
   one frame; "paused" suspends auto-cadence frame *production*, not the loop
