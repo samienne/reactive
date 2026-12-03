@@ -1,15 +1,19 @@
 # Design: the frame model - windows, vsync, pacing, and on-demand rendering
 
-> **Status: design, partly implemented.** This pins the model the `ase` frame
+> **Status: design, mostly implemented.** This pins the model the `ase` frame
 > layer and `bqui`'s frame policy are built against (there is no `FrameClock`
 > class; the policy lives in `App` and `WindowBridge`); the API contract will be
 > Doxygen in the headers. It sits on top of [`runloop.md`](runloop.md) and does
 > not change `btl::RunLoop`. Verified against the `runloop-design` branch
 > (2026-07-29). The frame contract, desktop pacing and the cut were revised on
-> 2026-12-03 and are ahead of the code; [Implemented today and
+> 2026-12-03. Stages 1-3 and 6 are implemented; stages 4 (X Present) and 5
+> (multi-monitor) are planned. [Implemented today and
 > planned](#implemented-today-and-planned) says which parts exist, and its
 > claims about today's code were checked against `f7c9f327` (2026-12-03),
-> those about the cut against `7dc392b4` (2026-12-03).
+> those about the cut against `7dc392b4` (2026-12-03), and those about wake
+> snapping and the waiter's first wait against `11a99fc8` (2026-12-04).
+> Unverified: the vblank-paced path has not run on an unlocked desktop, and
+> GLX is unverified at runtime.
 
 ## Why
 
@@ -150,7 +154,9 @@ one-timeline invariant holds.
 
 - **With vblank wakes** (the Windows waiter, X Present) the tick runs on the
   wake; the frame it produces presents at the next vblank, so `P` is the wake
-  time plus one period. A wake whose vblank the last frame already took, or
+  time plus one period. With a known vblank phase the wake time is first
+  snapped to the nearest vblank, so wake latency cannot shift which vblank a
+  wake counts as. A wake whose vblank the last frame already took, or
   whose `P` would leave every window short of its due time, waits for the next
   wake, so no vblank interval gets two frames and no tick runs with nothing to
   render. If no wake comes within two periods of the tick, a timer ticks
@@ -212,9 +218,10 @@ off, device removed) counts as no vsync; the test does not depend on the
 period, which can be stale or another monitor's. After a few in a row the
 platform falls back to the timer, and tries the waiter again on the next
 display change and every two seconds, so a display that slept gets vblank
-pacing back. The `WaitForVBlank` fallback (Windows 10) waits on the primary
-output, so a window on another monitor is paced by the primary's vblanks
-until per-display pacing (stage 5).
+pacing back. A newly opened source counts only once a first wait on it has
+blocked and succeeded. The `WaitForVBlank` fallback (Windows 10) waits on the
+primary output, so a window on another monitor is paced by the primary's
+vblanks until per-display pacing (stage 5).
 
 | source | gives | verdict |
 |---|---|---|
@@ -407,6 +414,8 @@ across it.
    (https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-size ); X11
    `UnmapNotify` / `MapNotify`, since iconifying unmaps a window (unverified
    across window managers); on mobile the surface detaching and reattaching.
+   Decided for now: X11 also suspends a window unmapped by the app hiding it
+   or by a workspace switch, while Windows does not suspend a hidden window.
    Occlusion is left for later.
 
 The mobile case is the same mechanism: a backgrounded app has every window cut,
@@ -469,34 +478,37 @@ once a second under the X lock and takes the fastest, else 60 Hz, with no
 phase. The dummy platform has a fixed period and an optional vblank that a test
 can set.
 Stage 3: `PlatformBase` takes vblank wakes through the protected hooks above
-(whether the backend has them, arm and disarm, deliver a wake from any
-thread). While a backend has them, a tick due within a period waits for the
-next wake and presents a period after it, and a later one sleeps on a timer
-until a period before it. A wake ticks only when the last frame has not taken
-its vblank and the frame time it gives, with `dt` rounded to whole periods,
-reaches the earliest due window; a wake not later than the last one handled
-is dropped. A tick that waits for a wake ticks on a timer two periods after
-its tick time if none came. The wakes are armed only while a tick waits for
-one, including while a window waits for a fence slot, and that wait is
-rescheduled when a fence frees a slot; a pause disarms them on the next
-wake. WGL runs the waiter thread: the compositor
-clock from `dcomp.dll`, waited on with no extra handles so a tick is its only
-success, else `WaitForVBlank` on the primary output, both loaded at runtime.
-Disarmed, the thread blocks on an event. Three waits in a row that fail or
-return in under 1 ms mark it lost: it wakes the loop, which reschedules a
-waiting tick on the timer, and it tries again on `WM_DISPLAYCHANGE` and every
-two seconds. WGL swaps at interval 0 while the waiter is available and 1
-otherwise, set on the render thread before a window's swap when it differs
-from the value last set on that window or on its shared context. The `ase` window has a tearing preference, off by default
-and not exposed in `bqui`; WGL and GLX turn it into interval -1 where
-`EXT_swap_control_tear` exists. GLX swaps at interval 1 otherwise, since it has
-no wakes yet. The dummy platform can simulate wakes for tests.
+(whether the backend has them, arm and disarm, deliver a wake from any thread).
+While a backend has them, a tick due within a period waits for the next wake and
+presents a period after it, and a later one sleeps on a timer until a period
+before it. A wake is snapped to the nearest vblank when the display timing has a
+phase. It ticks only when the last frame has not taken its vblank and the frame
+time it gives, with `dt` rounded to whole periods, reaches the earliest due
+window; a wake not later than the last one handled in the same run is dropped. A
+tick that waits for a wake ticks on a timer two periods after its tick time if
+none came. The wakes are armed only while a tick waits for one, including while
+a window waits for a fence slot, and that wait is rescheduled when a fence frees
+a slot; a pause disarms them on the next wake. WGL runs the waiter thread: the
+compositor clock from `dcomp.dll`, waited on with no extra handles so a tick is
+its only success, else `WaitForVBlank` on the primary output, both loaded at
+runtime. A newly opened source makes the waiter available only once a first wait
+on it has blocked and succeeded. Disarmed, the thread blocks on an event. Three
+waits in a row that fail or return in under 1 ms mark it lost: it wakes the
+loop, which reschedules a waiting tick on the timer, and it tries again on
+`WM_DISPLAYCHANGE` and every two seconds. WGL swaps at interval 0 while the
+waiter is available and 1 otherwise, so 1 after the waiter is lost, set on the
+render thread before a window's swap when it differs from the value last set on
+that window or on its shared context. The `ase` window has a tearing preference,
+off by default and not exposed in `bqui`; WGL and GLX turn it into interval -1
+where `EXT_swap_control_tear` exists. GLX swaps at interval 1 otherwise, since
+it has no wakes yet. The dummy platform can simulate wakes for tests.
 Stage 6: the `ase` window is suspended while it cannot be presented
 (`Window::isSuspended`) and reports each change to a callback on the loop
 thread. WGL suspends on `WM_SIZE` with `SIZE_MINIMIZED`, keeping the size it
 had, and resumes on `SIZE_RESTORED` or `SIZE_MAXIMIZED`; GLX suspends on
-`UnmapNotify` and resumes on `MapNotify`, so a window the app hides is
-suspended too; the dummy window can be suspended by a test. The scheduler
+`UnmapNotify` and resumes on `MapNotify`, so a window unmapped by the app
+hiding it or by a workspace switch is suspended too, while a WGL window the
+app hides is not; the dummy window can be suspended by a test. The scheduler
 skips a suspended window when it renders, when it picks the next tick and when
 it counts windows held back by fences, so it neither renders nor presents, and
 a loop whose windows are all suspended idles. A suspend makes the window's next
@@ -512,18 +524,18 @@ false while the window is not open.
 grid. Occlusion is not a cut.
 
 **Stages.** Each is separately mergeable. Stages 1-3 and 6 (above) are done;
-2, 3 and 6 are checked on CI for the dummy path only. The WGL pacing paths
-build but have not been checked windowed; stage 6 was checked on a WGL window
-minimised and restored by message, with the session locked. The GLX path is
-unverified at runtime, and its stage 6 part was not compiled. Stages 3-5 change no
-`bqui` API (stage 3 adds only the `ase` window's public
+2, 3 and 6 are checked on CI for the dummy path only. The vblank-paced WGL
+path builds but has not run on an unlocked desktop; stage 6 was checked on a
+WGL window minimised and restored by message, with the session locked. GLX is
+unverified at runtime, and its stage 6 part was not compiled. Stages 3-5
+change no `bqui` API (stage 3 adds only the `ase` window's public
 `Window::setTearingAllowed`); stage 6 added the suspended signal to
 `bqui::Window` and clears the continuity flag across a cut.
 
 3. **Windows waiter.** Compositor clock with the `WaitForVBlank` fallback and
    the guards; interval 0 while it paces, and the `ase` window's tearing
-   preference, which takes over the swap interval. Manual check only, since the real
-   swap paths are dark on CI.
+   preference, which takes over the swap interval. Manual check only, since
+   the real swap paths are dark on CI.
 4. **X Present.** The optional dependency, `NotifyMSC` through event handling;
    interval 0 while it paces. Checked by hand on an X server and Xwayland.
 5. **Multi-monitor.** Window-to-display mapping, the main display as the

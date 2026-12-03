@@ -9,7 +9,8 @@ and uncapped `dt` note against `fe8460b5` (2026-12-03), its continuity rule
 against `f09efca8` (2026-12-03); the display timing and grid-aligned frame
 time note against `f09efca8` (2026-12-03); the vblank wake, swap interval and
 tearing notes against `f7c9f327` (2026-12-03); the suspended window note
-against `13a6b15b` (2026-12-03).*
+against `13a6b15b` (2026-12-03); the wake snapping, the per-run reset of the
+last wake and the waiter's first wait against `11a99fc8` (2026-12-04).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -99,12 +100,15 @@ are in the top-level `docs/`.
   timer near the frame: a tick due within a period waits for the next wake,
   which the backend delivers from any thread through `deliverVblank`, and
   presents one period after it; a later tick sleeps on a timer until a period
-  before it. A wake ticks only when that present time is free (the last frame
+  before it. When the display timing has a vblank, a wake is first snapped to
+  the nearest point of that grid, so wake latency cannot shift which vblank it
+  counts as. A wake ticks only when that present time is free (the last frame
   did not take the same vblank) and the frame time it gives, after rounding
   `dt` to whole periods, reaches the earliest due window; otherwise it waits
   for the next wake, so a window due off the grid gets one frame, at the first
   grid point at or after its due time. A wake not later than the last one
-  handled is dropped, since `deliverVblank` can post the same wake twice. A
+  handled is dropped, since `deliverVblank` can post the same wake twice; the
+  last handled wake is reset when `run` starts. A
   tick waiting for a wake also has a backstop timer two periods after its tick
   time that ticks if no wake came (cancelled when a wake ticks), so wakes that
   stop without being lost cannot stall the loop. The loop arms the wakes
@@ -116,7 +120,8 @@ are in the top-level `docs/`.
   only posts: the compositor clock, else `IDXGIOutput::WaitForVBlank` on the
   primary output, both loaded at runtime; three waits in a row that fail or
   return without blocking (under 1 ms) mark it lost, and it tries again on
-  `WM_DISPLAYCHANGE` and every two seconds.
+  `WM_DISPLAYCHANGE` and every two seconds. A newly opened source makes the
+  waiter available only once a first wait on it has blocked and succeeded.
   **Unfixed:** `requestFrame` and `deliverVblank` post a task capturing the
   platform, so one posted after `run` returns runs on the loop later (or
   never) and must not outlive the platform; and the first tick after idle
@@ -158,8 +163,9 @@ are in the top-level `docs/`.
   makes it public for tests) and runs the suspended callback on a change. WGL
   calls it from `WM_SIZE`: `SIZE_MINIMIZED` suspends without resyncing the
   empty client area, `SIZE_RESTORED` and `SIZE_MAXIMIZED` resume. GLX calls it
-  from `UnmapNotify` and `MapNotify`, so `setVisible(false)` suspends there
-  but not on WGL. An offscreen window is never suspended.
+  from `UnmapNotify` and `MapNotify`, so an unmap by `setVisible(false)` or a
+  workspace switch suspends there too, while hiding a WGL window does not. An
+  offscreen window is never suspended.
   `renderDirtyWindows`, `earliestFrameTime` and `countHeldBackWindows` skip a
   suspended window, so it is neither rendered nor presented, sets no cadence
   and arms no fence recheck; with every window suspended the loop idles and
@@ -292,8 +298,10 @@ are in the top-level `docs/`.
   context, since drivers keep it per window or per context and windows share
   the context: 0 while the vblank waiter is available, 1 otherwise, -1 when
   the window allows tearing (`Window::setTearingAllowed`, off by default,
-  stored in `WindowBase`) and `WGL_EXT_swap_control_tear` exists. GLX does the same with 1 or -1 under the X lock. Nothing else may
-  call `wglSwapIntervalEXT`/`glXSwapIntervalEXT`.
+  stored in `WindowBase`) and `WGL_EXT_swap_control_tear` exists, so after
+  the waiter is lost a window that does not allow tearing swaps at 1 until
+  the waiter is available again. GLX does the same with 1 or -1 under the X
+  lock. Nothing else may call `wglSwapIntervalEXT`/`glXSwapIntervalEXT`.
 - **Pixel readback is a render command, not a window feature.**
   `CommandBuffer::pushReadback` (`ReadbackCommand` in `rendercommand.h`) reads a
   framebuffer's whole colour FIFO behind the commands before it. Like every
