@@ -9,6 +9,8 @@
 #include "bqui/remote/remotedriver.h"
 #include "bqui/remote/transport.h"
 
+#include "remote/windowadapter.h"
+
 #include "debug.h"
 #include "windowdata.h"
 #include "windowbridge.h"
@@ -447,6 +449,7 @@ int App::runUntil(bq::signal::AnySignal<bool> running)
         return runningContext.evaluate<0>().get<0>();
     };
 
+    std::vector<remote::WindowAdapter> adapters;
     std::unique_ptr<remote::Transport> transport;
     std::optional<remote::RemoteDriver> driver;
 
@@ -456,13 +459,14 @@ int App::runUntil(bq::signal::AnySignal<bool> running)
 
         remote::RemoteApp remoteApp;
         remoteApp.sync = [&] { sync(); };
-        remoteApp.liveWindows = [this]() -> remote::RemoteWindows
+        remoteApp.liveWindows = [this, &adapters]() -> remote::RemoteWindows
         {
-            remote::RemoteWindows windows;
-            windows.reserve(d()->windowBridges_.size());
+            adapters.clear();
+            adapters.reserve(d()->windowBridges_.size());
             for (auto& impl : d()->windowBridges_)
-                windows.push_back(*impl);
-            return windows;
+                adapters.emplace_back(*impl);
+
+            return remote::RemoteWindows(adapters.begin(), adapters.end());
         };
 
         driver.emplace(platform.runLoop(), *transport, std::move(remoteApp),

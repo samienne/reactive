@@ -9,6 +9,7 @@ libbquisrc = [
   'src/remote/tcptransport.cpp',
   'src/remote/tcplistener.cpp',
   'src/remote/transportdispatch.cpp',
+  'src/remote/windowadapter.cpp',
   'src/modifier/addwidgets.cpp',
   'src/modifier/background.cpp',
   'src/modifier/clip.cpp',

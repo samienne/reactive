@@ -1,6 +1,7 @@
 # bqui — agent notes
 
-*Last verified against `55f2e55` (2026-08-15), for the headless offscreen rework.*
+*Last verified against `55f2e55` (2026-08-15), for the headless offscreen
+rework; the remote mode paragraph against `b35b75f0` (2026-11-29).*
 
 Internals, entry points, and traps for the UI toolkit. Concepts and usage are in
 `readme.md`; project-wide conventions are in the top-level `docs/`. This file is
@@ -109,10 +110,14 @@ steps the platform's one loop directly through that token
 path for every backend, dummy included, so App no longer sets `RemoteApp::step`
 (it stays the token-less fake-window fallback). The frame path is otherwise
 identical to local; the only branch is whether the driver is attached. The window
-glue (`WindowBridge`) itself implements `remote::RemoteWindow`, so introspection and
-event injection are a capability of the glue — available for any window — and the
-driver addresses each glue by its `UniqueId`. The transport and JSON-RPC protocol
-are reused unchanged (see `docs/decisions.md`).
+glue (`WindowBridge`) knows nothing of remote: introspection, snapshot and event
+injection are its plain methods, available for any window. `liveWindows` wraps
+each glue in a `remote::WindowAdapter` (`src/remote/windowadapter.h`), the
+`remote::RemoteWindow` the driver sees, rebuilt on every call into a vector
+local to `run`, so a returned set is valid until the next call, as `RemoteApp`
+documents. `app.cpp` is the only file outside `src/remote/` that names a remote
+type. The driver addresses each window by its `UniqueId`. The transport and
+JSON-RPC protocol are reused unchanged (see `docs/decisions.md`).
 
 The impls are released by a scope guard in `run`, not at the end of it. They
 outlive the call — they are the app's — but the `ase::Platform` and

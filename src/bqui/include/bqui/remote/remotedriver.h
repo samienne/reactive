@@ -71,8 +71,7 @@ namespace bqui::remote
      * references.
      *
      * The driver borrows the windows for the duration of the call and never
-     * owns them. The caller owns the glues and keeps them alive across the
-     * whole session.
+     * owns them. A set is valid only until the next `liveWindows` call.
      */
     using RemoteWindows = std::vector<std::reference_wrapper<RemoteWindow>>;
 

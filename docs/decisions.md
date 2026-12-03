@@ -3,7 +3,8 @@
 *Last verified against `a662f42` (2026-08-22); the `Collection` and `forEach`
 entries against `3ba9415` (2026-09-28); the pixel readback entry against
 `5a26b28f` (2026-11-22); the fence and backpressure entries against
-`f1595378` (2026-11-22).*
+`f1595378` (2026-11-22); the remote window adapter in the frame loop entry
+against `b35b75f0` (2026-11-29).*
 
 Why non-obvious choices were made, so they are not re-litigated. Newest first.
 Each entry is intentionally short: the decision and its rationale.
@@ -203,13 +204,16 @@ mode — holds a `pause()` token so the client owns the clock. Either way the sa
 per-frame callback drives every frame; the only branch is whether the driver is
 attached.
 
-Remote adds no ase platform decorator and no window wrapper. The bqui window glue
-(`WindowImpl`) implements `remote::RemoteWindow` directly, so introspection and
-event injection are a capability of the glue — available for any window — and the
-driver addresses each glue by its `UniqueId`. `RemoteDriver` maps each protocol
-message to a universal primitive (`advance(dt)` -> `token.step(dt)`, `inject` ->
-the window's inject, `introspect` -> the glue's resolved tree), reusing the
-transport and JSON-RPC protocol unchanged.
+Remote adds no ase platform decorator. Introspection, snapshot and event
+injection are plain capabilities of the bqui window glue (`WindowBridge`),
+available for any window; the glue knows nothing of remote. A thin
+`remote::WindowAdapter` in `bqui/src/remote/` implements `remote::RemoteWindow`
+over a glue, and `App`, the one composition point, builds an adapter per window
+when the driver asks for the live set. The driver addresses each window by its
+`UniqueId`. `RemoteDriver` maps each protocol message to a universal primitive
+(`advance(dt)` -> `token.step(dt)`, `inject` -> the window's inject,
+`introspect` -> the glue's resolved tree), reusing the transport and JSON-RPC
+protocol unchanged.
 
 **Why:** once the frame loop is context-free and driven by one `frameCallback`,
 nothing context-specific is left for a `Session` to bind, and nothing
@@ -218,7 +222,10 @@ driver that pauses the *one* loop and steps it from a socket source, instead of 
 parallel `runSession` loop over a wrapped platform. Folding remote onto the same
 `pause`/`step` primitive that every test and the dummy backend already use is what
 keeps the frame path identical local and remote — no `RemoteWindowImpl`, no
-decorator, no second driving path.
+decorator, no second driving path. The glue does not implement
+`remote::RemoteWindow` itself so that the dependency points one way: remote is a
+feature built on the window core, and the core compiles and changes without it.
+The adapter is a forwarding shell, so it costs nothing in behaviour.
 
 ## `present` returns `PresentStatus`, not `void`
 

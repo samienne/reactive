@@ -429,11 +429,6 @@ widget::Introspection WindowBridge::getResolvedIntrospection() const
     return widget::resolveIntrospection(widgetInstance_.getIntrospection());
 }
 
-btl::UniqueId WindowBridge::id() const
-{
-    return getId();
-}
-
 void WindowBridge::injectPointerButton(unsigned int pointerIndex,
         unsigned int buttonIndex, ase::Vector2f pos, ase::ButtonState state)
 {
@@ -462,15 +457,10 @@ void WindowBridge::injectText(std::string text)
     aseWindow.injectTextEvent(std::move(text));
 }
 
-widget::Introspection WindowBridge::introspect() const
-{
-    return getResolvedIntrospection();
-}
-
 avg::Snapshot WindowBridge::snapshot() const
 {
-    // Matches onFrame's draw obb and time so a remote reader observes exactly
-    // what the window presents.
+    // Matches onFrame's draw obb and time so a reader observes exactly what
+    // the window presents.
     return renderTree_.snapshot(
             avg::DrawContext(pmr::new_delete_resource()),
             avg::Obb(aseWindow.getSize().cast<float>()),

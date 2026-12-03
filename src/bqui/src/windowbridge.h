@@ -13,8 +13,6 @@
 #include "bqui/widget/widget.h"
 #include "bqui/modifier/background.h"
 
-#include "bqui/remote/remotedriver.h"
-
 #include <bq/signal/input.h>
 #include <bq/signal/updateresult.h>
 #include <bq/signal/signalcontext.h>
@@ -53,7 +51,7 @@ inline uint64_t getNextFrameId()
     return ++s_frameId;
 }
 
-class WindowBridge : public remote::RemoteWindow
+class WindowBridge
 {
 public:
     WindowBridge(ase::Platform &platform, ase::RenderContext& context,
@@ -62,7 +60,7 @@ public:
     WindowBridge(WindowBridge const &) = delete;
     WindowBridge &operator=(WindowBridge const &) = delete;
 
-    ~WindowBridge() override;
+    ~WindowBridge();
 
     void makeTransaction(
             std::chrono::microseconds dt,
@@ -83,22 +81,22 @@ public:
     widget::Instance const& getWidgetInstance() const;
 
     /** @brief A resolved introspection snapshot of the current widget tree, in
-     * window space, for a remote driver to read after a step. */
+     * window space. */
     widget::Introspection getResolvedIntrospection() const;
 
-    btl::UniqueId id() const override;
     void injectPointerButton(unsigned int pointerIndex,
             unsigned int buttonIndex, ase::Vector2f pos,
-            ase::ButtonState state) override;
-    void injectPointerMove(unsigned int pointerIndex,
-            ase::Vector2f pos) override;
+            ase::ButtonState state);
+    void injectPointerMove(unsigned int pointerIndex, ase::Vector2f pos);
     void injectHover(unsigned int pointerIndex, ase::Vector2f pos,
-            bool state) override;
+            bool state);
     void injectKey(ase::KeyState state, ase::KeyCode code,
-            uint32_t modifiers, std::string text) override;
-    void injectText(std::string text) override;
-    widget::Introspection introspect() const override;
-    avg::Snapshot snapshot() const override;
+            uint32_t modifiers, std::string text);
+    void injectText(std::string text);
+
+    /** @brief The render-tree snapshot of the current frame, in the box the
+     * window presents. */
+    avg::Snapshot snapshot() const;
 
 private:
     struct WakeTarget;
