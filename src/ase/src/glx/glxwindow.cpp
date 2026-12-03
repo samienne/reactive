@@ -345,11 +345,7 @@ void GlxWindow::handleEvent(_XEvent const& e)
             break;
 
         pixelSize_ = Vector2i(event.xconfigure.width, event.xconfigure.height);
-        genericWindow_.resize(
-                Vector2i(
-                    (float)event.xconfigure.width / genericWindow_.getScalingFactor(),
-                    (float)event.xconfigure.height / genericWindow_.getScalingFactor())
-                );
+        genericWindow_.resize(pixelSize_);
         break;
 
     case ClientMessage:
