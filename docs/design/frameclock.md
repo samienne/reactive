@@ -201,10 +201,10 @@ The compositor clock is loaded from `dcomp.dll` at runtime, with
 `IDXGIOutput::WaitForVBlank` as fallback, so the build does not require Windows
 11. Both block, so they run on a waiter thread that stamps the wake time, keeps
 it in a one-slot mailbox and `post`s to the loop only when no post is pending.
-While no frame is wanted the thread blocks on an "armed" event. A wait returning much
-sooner than half a period (display off, device removed) counts as no vsync;
-after a few in a row the platform falls back to the timer until the next
-display change.
+While no frame is wanted the thread blocks on an "armed" event. A wait
+returning much sooner than half a period (display off, device removed) counts
+as no vsync; after a few in a row the platform falls back to the timer until
+the next display change.
 
 | source | gives | verdict |
 |---|---|---|
