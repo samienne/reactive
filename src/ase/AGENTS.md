@@ -8,7 +8,8 @@ pause note against `b2a9a4aa` (2026-11-28); the per-window `dt`, continuity
 and uncapped `dt` note against `fe8460b5` (2026-12-03), its continuity rule
 against `f09efca8` (2026-12-03); the display timing and grid-aligned frame
 time note against `f09efca8` (2026-12-03); the vblank wake, swap interval and
-tearing notes against `f7c9f327` (2026-12-03).*
+tearing notes against `f7c9f327` (2026-12-03); the suspended window note
+against `13a6b15b` (2026-12-03).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -151,6 +152,21 @@ are in the top-level `docs/`.
   it, so the unpaused time before the pause still counts and the pause does
   not. A step replaces that owed time -- it restarts the origin at the step --
   so the first tick after a stepped pause counts only from the resume.
+- **A suspended window is skipped.** A window is suspended while it cannot be
+  presented. The state lives in `GenericWindow` (loop thread only), set
+  through `WindowBase::setSuspended`, which is protected (the dummy window
+  makes it public for tests) and runs the suspended callback on a change. WGL
+  calls it from `WM_SIZE`: `SIZE_MINIMIZED` suspends without resyncing the
+  empty client area, `SIZE_RESTORED` and `SIZE_MAXIMIZED` resume. GLX calls it
+  from `UnmapNotify` and `MapNotify`, so `setVisible(false)` suspends there
+  but not on WGL. An offscreen window is never suspended.
+  `renderDirtyWindows`, `earliestFrameTime` and `countHeldBackWindows` skip a
+  suspended window, so it is neither rendered nor presented, sets no cadence
+  and arms no fence recheck; with every window suspended the loop idles and
+  the timeline runs on. A change clears the window's `askedFrameTime`, so its
+  next frame is not continuous, and a resume calls `requestFrame()`, so the
+  next tick renders it with `dt` from its last frame, the cut included. A
+  request or due time from before or during the cut stays pending.
 - **`PlatformImpl` is a pure interface; `PlatformBase` holds the shared guts.**
   Mirroring the `WindowImpl`/`WindowBase` split below: `PlatformImpl`
   (`include/ase/platformimpl.h`) is only the public platform virtuals the

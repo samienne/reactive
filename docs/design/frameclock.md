@@ -8,7 +8,8 @@
 > (2026-07-29). The frame contract, desktop pacing and the cut were revised on
 > 2026-12-03 and are ahead of the code; [Implemented today and
 > planned](#implemented-today-and-planned) says which parts exist, and its
-> claims about today's code were checked against `f7c9f327` (2026-12-03).
+> claims about today's code were checked against `f7c9f327` (2026-12-03),
+> those about the cut against `7dc392b4` (2026-12-03).
 
 ## Why
 
@@ -371,17 +372,9 @@ occluded, and on mobile an app whose surface went away. Rule 3 makes it a
 problem: if `dt` counts from the window's own last frame, the first frame after
 a long cut gets the whole cut as `dt`, and anything integrating `dt` jumps.
 
-**What exists today.** Nothing detects a cut. The WGL window handles `WM_SIZE`
-only to resync the client area and ignores `WM_PAINT`; nothing calls
-`IsIconic` (`src/ase/src/windows/wglwindow.cpp`). The GLX window requests a
-frame on `Expose`, ignores `MapNotify` and does not handle `UnmapNotify` or
-`VisibilityNotify` (`src/ase/src/glx/glxwindow.cpp`). `isVisible` reports only
-the app's own `setVisible`. A window's `lastFrameTime` and `nextFrameTime` are
-positions on the shared timeline that simply stay put while it is not rendered
-(`src/ase/src/genericwindow.cpp`), so the first frame after a cut gets the
-whole cut as `dt` and is continuous if the window asked for it before the cut
-(`src/ase/src/platformbase.cpp`). `bqui::Window` exposes a title, `onClose`
-and `close`, and no state (`src/bqui/include/bqui/window.h`).
+**What exists today.** A minimised or unmapped window is suspended; see
+[Implemented today and planned](#implemented-today-and-planned). Occlusion is
+not detected, and `isVisible` still reports only the app's own `setVisible`.
 
 **Decided: the frame says whether it is continuous, and the window reports
 its state.** Dropping the cut from `dt`, as the old stall cap did, was
@@ -498,16 +491,33 @@ from the value last set on that window or on its shared context. The `ase` windo
 and not exposed in `bqui`; WGL and GLX turn it into interval -1 where
 `EXT_swap_control_tear` exists. GLX swaps at interval 1 otherwise, since it has
 no wakes yet. The dummy platform can simulate wakes for tests.
+Stage 6: the `ase` window is suspended while it cannot be presented
+(`Window::isSuspended`) and reports each change to a callback on the loop
+thread. WGL suspends on `WM_SIZE` with `SIZE_MINIMIZED`, keeping the size it
+had, and resumes on `SIZE_RESTORED` or `SIZE_MAXIMIZED`; GLX suspends on
+`UnmapNotify` and resumes on `MapNotify`, so a window the app hides is
+suspended too; the dummy window can be suspended by a test. The scheduler
+skips a suspended window when it renders, when it picks the next tick and when
+it counts windows held back by fences, so it neither renders nor presents, and
+a loop whose windows are all suspended idles. A suspend makes the window's next
+frame not continuous; a resume requests a frame, which the next tick renders
+with `dt` from the window's last frame, the cut included. A request made while
+suspended stays pending. `bqui::Window::isSuspended` is a `bool` signal over an
+input in the window's shared data, set by the `WindowBridge` from that
+callback; a context that reads it is woken through `observe` like any input,
+so the `App`'s `running` context sees a change in a tick of its own. It is
+false while the window is not open.
 
 **Not implemented:** vblank wakes on X11. No backend predicts `P` beyond the
-grid. Minimised windows are neither detected nor skipped, and `bqui::Window`
-reports no state.
+grid. Occlusion is not a cut.
 
-**Stages.** Each is separately mergeable. Stages 1-3 (above) are done; 2 and 3
-are checked on CI for the dummy path only. The WGL paths build but have not yet
-been run windowed; the GLX path is unverified at runtime. Stages 3-5 change no
+**Stages.** Each is separately mergeable. Stages 1-3 and 6 (above) are done;
+2, 3 and 6 are checked on CI for the dummy path only. The WGL pacing paths
+build but have not been checked windowed; stage 6 was checked on a WGL window
+minimised and restored by message, with the session locked. The GLX path is
+unverified at runtime, and its stage 6 part was not compiled. Stages 3-5 change no
 `bqui` API (stage 3 adds only the `ase` window's public
-`Window::setTearingAllowed`); stage 6 adds the suspended signal to
+`Window::setTearingAllowed`); stage 6 added the suspended signal to
 `bqui::Window` and clears the continuity flag across a cut.
 
 3. **Windows waiter.** Compositor clock with the `WaitForVBlank` fallback and

@@ -1,7 +1,8 @@
 # bqui — agent notes
 
 *Last verified against `55f2e55` (2026-08-15), for the headless offscreen
-rework; the transaction `dt` note against `a1e249c7` (2026-12-03).*
+rework; the transaction `dt` note against `a1e249c7` (2026-12-03); the
+suspended signal note against `7dc392b4` (2026-12-03).*
 
 Internals, entry points, and traps for the UI toolkit. Concepts and usage are in
 `readme.md`; project-wide conventions are in the top-level `docs/`. This file is
@@ -142,6 +143,17 @@ previous transaction ran on the window's previous frame and left
 runs at the last frame's time; it is continuous when the contexts were already
 updated at that time, and moves `transactionTime_` so the next transaction
 neither loses nor double-counts time.
+
+**A suspended window is not drawn.** `Window::isSuspended()` is an input kept
+in `WindowData`, so copies share it and it stays a strong leaf. The
+`WindowBridge` sets it from the `ase` window's suspended callback; when the
+bridge goes it clears that callback first, since `aseWindow` is destroyed
+after `windowData_`, and sets the input back to false if it was suspended. A
+suspended window's own contexts are not updated, so its widget sees the
+change only after it resumes; something that must react while it is
+suspended reads the signal from another context, such as `running`. Tests
+suspend a mounted window through `test::WindowInput::setSuspended`, on the
+dummy platform only.
 
 ### How `Window::close()` reaches the collection
 
