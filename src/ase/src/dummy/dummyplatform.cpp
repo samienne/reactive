@@ -51,10 +51,16 @@ void DummyPlatform::setRefreshPeriod(std::chrono::microseconds period)
     period_ = period;
 }
 
+void DummyPlatform::setVblank(std::optional<Clock::time_point> vblank)
+{
+    vblank_ = vblank;
+}
+
 PlatformBase::DisplayTiming DummyPlatform::displayTiming()
 {
     DisplayTiming timing;
     timing.period = period_;
+    timing.vblank = vblank_;
 
     return timing;
 }

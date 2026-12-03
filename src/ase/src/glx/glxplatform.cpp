@@ -50,11 +50,15 @@ typedef GLXContext (*glXCreateContextAttribsArbProc)(Display*, GLXFBConfig,
         GLXContext, Bool, const int*);
 static glXCreateContextAttribsArbProc glXCreateContextAttribsARB = 0;
 
-typedef Bool (*glXGetMscRateOmlProc)(Display*, GLXDrawable, int32_t*,
+typedef Bool (*glXGetMscRateOmlProc)(Display*,
+        GLXDrawable,
+        int32_t*,
         int32_t*);
 
-constexpr std::chrono::seconds kPeriodAge{ 1 };
-constexpr std::chrono::microseconds kDefaultPeriod{ 16667 };
+namespace
+{
+    constexpr std::chrono::seconds kPeriodAge{ 1 };
+} // namespace
 
 static bool ctxErrorOccurred = false;
 static int ctxErrorHandler(Display* /*dpy*/, XErrorEvent* /*ev*/)
@@ -130,7 +134,7 @@ private:
     // The refresh period from GLX_OML_sync_control, re-read at most once a
     // second since the query is an X round trip under the X lock.
     glXGetMscRateOmlProc getMscRate_ = nullptr;
-    std::chrono::microseconds period_ = kDefaultPeriod;
+    std::optional<std::chrono::microseconds> period_;
     std::optional<std::chrono::steady_clock::time_point> periodReadAt_;
 };
 
@@ -404,32 +408,40 @@ PlatformBase::DisplayTiming GlxPlatform::displayTiming()
     {
         d()->periodReadAt_ = now;
 
+        // Declared before the lock, so a window released here is destroyed
+        // after the lock, which its destructor takes.
+        std::vector<std::shared_ptr<GlxWindow>> windows;
         std::optional<std::chrono::microseconds> fastest;
         auto lock = lockX();
         for (auto const& weakWindow : d()->windows_)
         {
             auto window = weakWindow.lock();
-            if (!window)
+            if (!window || !window->getGlxWindowId())
                 continue;
+
+            windows.push_back(window);
 
             int32_t numerator = 0;
             int32_t denominator = 0;
-            if (d()->getMscRate_(d()->dpy_, window->getGlxWindowId(),
-                        &numerator, &denominator)
+            if (d()->getMscRate_(d()->dpy_,
+                        window->getGlxWindowId(),
+                        &numerator,
+                        &denominator)
                     && numerator > 0 && denominator > 0)
             {
                 auto period = std::chrono::microseconds(
                         int64_t(1000000) * denominator / numerator);
-                if (!fastest || period < *fastest)
+                if (period.count() > 0 && (!fastest || period < *fastest))
                     fastest = period;
             }
         }
 
-        d()->period_ = fastest.value_or(kDefaultPeriod);
+        d()->period_ = fastest;
     }
 
     DisplayTiming timing;
-    timing.period = d()->period_;
+    if (d()->period_)
+        timing.period = *d()->period_;
 
     return timing;
 }

@@ -17,12 +17,13 @@ namespace ase
 
 namespace
 {
+    using Clock = std::chrono::steady_clock;
+
     constexpr std::chrono::microseconds kFenceRecheckInterval{ 1000 };
 
     // The first point of the grid of `period` through `origin` after `t`.
-    std::chrono::steady_clock::time_point gridPointAfter(
-            std::chrono::steady_clock::time_point t,
-            std::chrono::steady_clock::time_point origin,
+    Clock::time_point gridPointAfter(Clock::time_point t,
+            Clock::time_point origin,
             std::chrono::microseconds period)
     {
         auto offset = t - origin;
@@ -41,7 +42,7 @@ PlatformBase::PlatformBase(btl::RunLoop& loop) :
 
 void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
 {
-    std::chrono::steady_clock clock;
+    Clock clock;
     lastPresent_ = clock.now();
     pausedAt_ = lastPresent_;
 
@@ -150,7 +151,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         if (!earliest)
             return;
 
-        auto due = lastPresent_ + (*earliest - frameTime);
+        auto due = lastPresent_ + (std::max(*earliest, frameTime) - frameTime);
         armTick(controller, tickTimeFor(due, timing));
     };
 
@@ -189,7 +190,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
 
         ZoneScopedN("frameTick");
 
-        auto timing = displayTiming();
+        auto timing = currentTiming();
 
         // A timer aimed one period before a present time counts as on time
         // up to half a period either side, which absorbs timer slack and
@@ -198,9 +199,13 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         if (aimedAt)
             now = std::max(now, *aimedAt + timing.period / 2);
 
+        // The present time stays on the measured grid, but `dt` is a whole
+        // number of periods even when the vblank jitters or a resume shifted
+        // the last present time off the grid.
         auto present = presentTime(now, timing);
-        auto dt = std::chrono::duration_cast<std::chrono::microseconds>(
-                present - lastPresent_);
+        auto periods = (present - lastPresent_ + timing.period / 2)
+            / timing.period;
+        auto dt = std::max<Clock::rep>(periods, 1) * timing.period;
         lastPresent_ = present;
 
         if (!produceFrame(dt, timing.period))
@@ -228,7 +233,7 @@ void PlatformBase::run(std::function<bool(Frame const&)> frameCallback)
         lastPresent_ = clock.now();
         pausedAt_ = lastPresent_;
 
-        return produceFrame(dt, displayTiming().period);
+        return produceFrame(dt, currentTiming().period);
     };
 
     btl::RunLoop::Source wakeSourceRegistration;
@@ -318,16 +323,16 @@ PlatformBase::earliestFrameTime(std::chrono::microseconds period)
 }
 
 Frame PlatformBase::windowFrame(WindowBase const& window,
-        Frame const& tick, std::chrono::microseconds period) const
+        Frame const& tick,
+        std::chrono::microseconds period) const
 {
     auto last = window.lastFrameTime();
     if (!last)
         return Frame{ tick.time, tick.dt };
 
-    // However late the frame comes, asking for it by the next tick is enough.
+    // However late the frame comes, asking for the next one is enough.
     auto asked = window.askedFrameTime();
-    auto nextTick = *last + std::max(period, tick.dt);
-    bool continuous = asked && *asked <= nextTick;
+    bool continuous = asked && *asked <= *last + period;
 
     return Frame{ tick.time, tick.time - *last, continuous };
 }
@@ -348,7 +353,7 @@ std::size_t PlatformBase::countHeldBackWindows()
 
 void PlatformBase::pauseFrames()
 {
-    auto const now = std::chrono::steady_clock::now();
+    auto const now = Clock::now();
 
     if (pauseCount_++ == 0)
         pausedAt_ = now;
@@ -363,7 +368,7 @@ void PlatformBase::resumeFrames()
         return;
 
     // The paused interval is not frame time: shift the clock past it.
-    lastPresent_ += std::chrono::steady_clock::now() - pausedAt_;
+    lastPresent_ += Clock::now() - pausedAt_;
 
     requestFrame();
 }
@@ -396,11 +401,21 @@ PlatformBase::DisplayTiming PlatformBase::displayTiming()
     return DisplayTiming{};
 }
 
+PlatformBase::DisplayTiming PlatformBase::currentTiming()
+{
+    auto timing = displayTiming();
+    if (timing.period <= timing.period.zero())
+        timing.period = DisplayTiming{}.period;
+
+    return timing;
+}
+
 PlatformBase::Clock::time_point PlatformBase::presentTime(Clock::time_point t,
         DisplayTiming const& timing) const
 {
     auto origin = timing.vblank.value_or(lastPresent_);
-    auto next = gridPointAfter(lastPresent_ + timing.period / 2, origin,
+    auto next = gridPointAfter(lastPresent_ + timing.period / 2,
+            origin,
             timing.period);
 
     return std::max(next, gridPointAfter(t, origin, timing.period));
@@ -410,7 +425,8 @@ PlatformBase::Clock::time_point PlatformBase::tickTimeFor(Clock::time_point due,
         DisplayTiming const& timing) const
 {
     auto origin = timing.vblank.value_or(lastPresent_);
-    auto atOrAfterDue = gridPointAfter(due - Clock::duration(1), origin,
+    auto atOrAfterDue = gridPointAfter(due - Clock::duration(1),
+            origin,
             timing.period);
 
     return presentTime(atOrAfterDue - Clock::duration(1), timing)

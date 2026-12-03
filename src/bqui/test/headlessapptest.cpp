@@ -46,12 +46,12 @@ using namespace bqui::widget;
 
 namespace
 {
-    // A ~60fps step. The exact value is immaterial to these tests, which assert
-    // the run completes cleanly, not its timing.
-    constexpr std::chrono::microseconds kFrameStep{ 16667 };
-
     // The dummy platform's default refresh period.
     constexpr std::chrono::microseconds kDummyPeriod{ 16667 };
+
+    // A ~60fps step. The exact value is immaterial to these tests, which assert
+    // the run completes cleanly, not its timing.
+    constexpr std::chrono::microseconds kFrameStep = kDummyPeriod;
 
     // A quiescing frame is the last tick the loop runs until it is woken,
     // so a test that ends on one stops the loop from it.
@@ -206,7 +206,8 @@ namespace
             return bq::signal::SignalResult<std::string>(std::string("Test"));
         }
 
-        bq::signal::UpdateResult update(bq::signal::DataContext&, DataType&,
+        bq::signal::UpdateResult update(bq::signal::DataContext&,
+                DataType&,
                 bq::signal::FrameInfo const& frame)
         {
             updates_->emplace_back(frame.getDeltaTime().count(),
@@ -217,6 +218,47 @@ namespace
     private:
         std::shared_ptr<std::vector<SeenUpdate>> updates_;
     };
+
+    // The continuity of the first three frames of a window that waits 50 ms
+    // between frames, beside a window that animates every period if
+    // `withAnimatingWindow`.
+    std::vector<bool> delayedFrameContinuity(bool withAnimatingWindow)
+    {
+        btl::RunLoop loop;
+        auto platform = ase::makeDummyPlatform(loop);
+        auto context = platform.makeRenderContext();
+        auto delayed = platform.makeWindow(context,
+                ase::Vector2i(200, 100),
+                false);
+
+        std::vector<bool> continuity;
+        delayed.setFrameCallback([&](ase::Frame const& frame)
+                -> std::optional<std::chrono::microseconds>
+                {
+                    continuity.push_back(frame.continuous);
+                    return std::chrono::milliseconds(50);
+                });
+
+        std::optional<ase::Window> animating;
+        if (withAnimatingWindow)
+        {
+            animating.emplace(platform.makeWindow(context,
+                    ase::Vector2i(200, 100),
+                    false));
+            animating->setFrameCallback([](ase::Frame const&)
+                    -> std::optional<std::chrono::microseconds>
+                    {
+                        return std::chrono::microseconds(0);
+                    });
+        }
+
+        platform.run([&](ase::Frame const&)
+                {
+                    return continuity.size() < 3;
+                });
+
+        return continuity;
+    }
 } // namespace
 
 TEST(headlessApp, runsAndExitsWithNoWindow)
@@ -661,7 +703,7 @@ TEST(headlessApp, aFrameRequestedInTheFrameBeforeIsContinuous)
     EXPECT_EQ(expected, frames);
 }
 
-TEST(headlessApp, aDelayWithinALongerStepIsContinuous)
+TEST(headlessApp, aDelayedFrameIsNotContinuousEvenWithinALongerStep)
 {
     btl::RunLoop loop;
     auto platform = ase::makeDummyPlatform(loop);
@@ -687,9 +729,47 @@ TEST(headlessApp, aDelayWithinALongerStepIsContinuous)
     platform.run([](ase::Frame const&) { return true; });
 
     std::vector<SeenFrame> expected{
+        { 100000, 100000, false }, { 200000, 100000, false },
+        { 300000, 100000, false } };
+    EXPECT_EQ(expected, frames);
+}
+
+TEST(headlessApp, aNextFrameRequestWithinALongStepIsContinuous)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    std::vector<SeenFrame> frames;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(seen(frame));
+                return std::chrono::microseconds(0);
+            });
+
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                auto token = platform.pause();
+                for (int i = 0; i < 3; ++i)
+                    token.step(std::chrono::milliseconds(100));
+                controller.stop();
+            });
+
+    platform.run([](ase::Frame const&) { return true; });
+
+    std::vector<SeenFrame> expected{
         { 100000, 100000, false }, { 200000, 100000, true },
         { 300000, 100000, true } };
     EXPECT_EQ(expected, frames);
+}
+
+TEST(headlessApp, continuityDoesNotDependOnOtherWindows)
+{
+    std::vector<bool> expected{ false, false, false };
+    EXPECT_EQ(expected, delayedFrameContinuity(false));
+    EXPECT_EQ(expected, delayedFrameContinuity(true));
 }
 
 TEST(headlessApp, aStallIsFrameTime)
@@ -801,6 +881,66 @@ TEST(headlessApp, aPeriodChangeIsPickedUpOnTheNextTick)
         EXPECT_GT(ticks[i].dt.count(), 0);
         EXPECT_EQ(0, ticks[i].dt.count() % kPeriod.count());
         EXPECT_EQ(0, (ticks[i].time - *changedAt).count() % kPeriod.count());
+    }
+}
+
+TEST(headlessApp, dtIsAWholeNumberOfPeriodsWithAJitteringVblank)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto& dummy = platform.getImpl<ase::DummyPlatform>();
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    window.setFrameCallback([](ase::Frame const&)
+            -> std::optional<std::chrono::microseconds>
+            {
+                return std::chrono::microseconds(0);
+            });
+
+    constexpr int kJitter[] = { 3, -2, 4, -4, 1, -3 };
+    auto origin = std::chrono::steady_clock::now();
+    dummy.setVblank(origin);
+
+    std::optional<ase::PauseToken> token;
+    btl::RunLoop::Timer resumeTimer;
+    bool resumed = false;
+    int ticksAfterResume = 0;
+    std::vector<std::chrono::microseconds> dts;
+
+    platform.run([&](ase::Frame const& frame)
+            {
+                dts.push_back(frame.dt);
+                dummy.setVblank(origin
+                        + std::chrono::microseconds(kJitter[dts.size() % 6]));
+
+                if (resumed)
+                    ++ticksAfterResume;
+
+                if (dts.size() == 4)
+                {
+                    loop.post([&](btl::RunLoop::Controller& controller)
+                            {
+                                token = platform.pause();
+                                resumeTimer = controller.addTimer(
+                                        std::chrono::milliseconds(7),
+                                        [&](btl::RunLoop::Controller&)
+                                        {
+                                            resumed = true;
+                                            token.reset();
+                                        });
+                            });
+                }
+
+                return dts.size() < 10;
+            });
+
+    ASSERT_EQ(10u, dts.size());
+    EXPECT_GT(ticksAfterResume, 0);
+    for (auto const& dt : dts)
+    {
+        EXPECT_GT(dt.count(), 0);
+        EXPECT_EQ(0, dt.count() % kDummyPeriod.count());
     }
 }
 

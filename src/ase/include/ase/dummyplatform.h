@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ase
@@ -33,6 +34,13 @@ namespace ase
          */
         void setRefreshPeriod(std::chrono::microseconds period);
 
+        /**
+         * @brief Set the vblank the frame times are aligned to.
+         *
+         * Takes effect from the next tick; the default is none.
+         */
+        void setVblank(std::optional<Clock::time_point> vblank);
+
     protected:
         void handleEvents() override;
         DisplayTiming displayTiming() override;
@@ -40,7 +48,8 @@ namespace ase
 
     private:
         std::vector<std::weak_ptr<WindowBase>> renderWindows_;
-        std::chrono::microseconds period_{ 16667 };
+        std::chrono::microseconds period_ = DisplayTiming{}.period;
+        std::optional<Clock::time_point> vblank_;
     };
 
     /**

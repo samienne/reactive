@@ -62,7 +62,7 @@ namespace ase
 
         // The display-mode period used when DWM gives no timing, re-read at
         // most once a second.
-        std::chrono::microseconds fallbackPeriod_{ 16667 };
+        std::chrono::microseconds fallbackPeriod_ = DisplayTiming{}.period;
         std::optional<std::chrono::steady_clock::time_point> fallbackReadAt_;
     };
 

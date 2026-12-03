@@ -38,6 +38,8 @@ namespace ase
         btl::RunLoop& runLoop() override;
 
     protected:
+        using Clock = std::chrono::steady_clock;
+
         /**
          * @brief The display timing a tick's frame is paced to.
          *
@@ -47,7 +49,7 @@ namespace ase
         struct DisplayTiming
         {
             std::chrono::microseconds period{ 16667 };
-            std::optional<std::chrono::steady_clock::time_point> vblank;
+            std::optional<Clock::time_point> vblank;
         };
 
         /** @brief Bind the platform to the run loop it drives frames on.
@@ -68,9 +70,7 @@ namespace ase
         /**
          * @brief The refresh period and, where known, a recent vblank.
          *
-         * Queried every tick and never cached, since the period can change
-         * between any two frames. The default is a fixed 16667 us period with
-         * no vblank.
+         * The default is a 16667 us period with no vblank.
          */
         virtual DisplayTiming displayTiming();
 
@@ -106,13 +106,16 @@ namespace ase
         int pauseCount_ = 0;
 
     private:
-        using Clock = std::chrono::steady_clock;
+        // displayTiming() with a period that is not positive replaced by the
+        // default.
+        DisplayTiming currentTiming();
 
         void renderDirtyWindows(Frame const& frame,
                 std::chrono::microseconds period);
 
         // The tick's frame as `window` sees it: `dt` from its own last frame.
-        Frame windowFrame(WindowBase const& window, Frame const& tick,
+        Frame windowFrame(WindowBase const& window,
+                Frame const& tick,
                 std::chrono::microseconds period) const;
 
         // The earliest frame time a renderable window wants its next frame at,
@@ -138,6 +141,6 @@ namespace ase
         Clock::time_point lastPresent_;
 
         // When the outermost pause began, or the last step while paused.
-        std::chrono::steady_clock::time_point pausedAt_;
+        Clock::time_point pausedAt_;
     };
 }

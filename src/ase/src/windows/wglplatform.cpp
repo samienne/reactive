@@ -398,8 +398,10 @@ PlatformBase::DisplayTiming WglPlatform::displayTiming()
         timing.period = std::chrono::duration_cast<std::chrono::microseconds>(
                 qpcToDuration(static_cast<LONGLONG>(info.qpcRefreshPeriod),
                     frequency.QuadPart));
-        timing.vblank = now - qpcToDuration(counter.QuadPart
-                - static_cast<LONGLONG>(info.qpcVBlank), frequency.QuadPart);
+        timing.vblank = now
+            - qpcToDuration(
+                    counter.QuadPart - static_cast<LONGLONG>(info.qpcVBlank),
+                    frequency.QuadPart);
 
         if (timing.period.count() > 0)
             return timing;
@@ -410,8 +412,9 @@ PlatformBase::DisplayTiming WglPlatform::displayTiming()
     {
         fallbackReadAt_ = now;
         auto rate = fastestDisplayFrequency();
-        fallbackPeriod_ = std::chrono::microseconds(
-                1000000 / rate.value_or(60));
+        fallbackPeriod_ = rate
+            ? std::chrono::microseconds(1000000 / *rate)
+            : DisplayTiming{}.period;
     }
 
     timing.period = fallbackPeriod_;
