@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <btl/win32/nativehandle_win32.h>
@@ -260,6 +261,37 @@ TEST(RunLoop, readableFiresOnSignaledHandleThenStopsAfterRemove)
     loop.run();
 
     EXPECT_EQ(fires, 1); // fired once, and remove() kept it from re-firing.
+
+    ::CloseHandle(event);
+}
+
+TEST(RunLoop, signaledHandleFiresWhileATimerIsPending)
+{
+    btl::RunLoop loop;
+
+    HANDLE event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+
+    std::vector<int> order;
+    btl::RunLoop::Source source;
+    loop.post([&](Controller& c)
+        {
+            c.addTimer(200ms, [&](Controller& cc)
+                {
+                    order.push_back(2);
+                    cc.stop();
+                }).detach();
+            source = c.addReadable(btl::fromHandle(event), [&](Controller& cc)
+                {
+                    order.push_back(1);
+                    cc.remove(source.id());
+                });
+        });
+
+    ::SetEvent(event);
+
+    loop.run();
+
+    EXPECT_EQ(order, (std::vector<int>{ 1, 2 }));
 
     ::CloseHandle(event);
 }
