@@ -160,17 +160,18 @@ and fight the compositor there. So the vsync source lives in `ase`:
 | iOS | `CADisplayLink` on the `CFRunLoop` |
 | Android | `AChoreographer` on the `ALooper` |
 | web | `requestAnimationFrame` |
-| desktop | a timer, or a waitable swapchain (DXGI on Windows, GLX sync on Linux) |
+| desktop | a vblank wake owned by the platform: the compositor clock or `WaitForVBlank` on a waiter thread (Windows), X Present events on the X fd (X11); a timer on the vblank grid as fallback |
 
 It rides on the `RunLoop`; on the push platforms it is delivered by the same
 native loop that `RunLoopImpl` adapts, alongside the sockets.
 
-`bqui`'s **`FrameClock`** is the pacing policy on top - on-demand via
-`signal::observe`, animating off the vsync source, with the GPU fence completing
-*onto* the loop rather than blocking it. The full frame and window model - the
-per-window armable vsync source, the on-demand cadence, and the window/surface
-split for mobile - is its own design: [`frameclock.md`](frameclock.md). A `btl`
-timer is only the desktop vsync fallback; frames are not part of the reactor.
+`bqui`'s **`FrameClock`** is the frame policy on top - on-demand via
+`signal::observe`, animating off the frames the platform produces, with the GPU
+fence completing *onto* the loop rather than blocking it. The full frame and
+window model - the frame contract, how `ase` paces frames, the on-demand
+cadence, and the window/surface split for mobile - is its own design:
+[`frameclock.md`](frameclock.md). `ase` owns the pacing; a `btl` timer is only
+the desktop fallback; frames are not part of the reactor.
 
 ## Relationship to the threadpool
 

@@ -1,22 +1,26 @@
-# Design: the frame model - windows, vsync, and on-demand rendering
+# Design: the frame model - windows, vsync, pacing, and on-demand rendering
 
-> **Status: design (ahead of the code).** This pins the model we build the `ase`
-> frame layer and `bqui`'s `FrameClock` against; the API contract will be Doxygen
-> in the headers. It sits on top of [`runloop.md`](runloop.md) and does not change
-> `btl::RunLoop`. Verified against the `runloop-design` branch (2026-07-29).
+> **Status: design, partly implemented.** This pins the model the `ase` frame
+> layer and `bqui`'s frame policy are built against (there is no `FrameClock`
+> class; the policy lives in `App` and `WindowBridge`); the API contract will be
+> Doxygen in the headers. It sits on top of [`runloop.md`](runloop.md) and does
+> not change `btl::RunLoop`. Verified against the `runloop-design` branch
+> (2026-07-29). The frame contract, desktop pacing and the cut were revised on
+> 2026-12-03 and are ahead of the code; [Implemented today and
+> planned](#implemented-today-and-planned) says which parts exist.
 
 ## Why
 
-The desktop loop today busy-spins: the frame tick re-posts itself every iteration,
-`requestFrame` is an empty stub, and the GPU fence is awaited with a blocking
-`wait()` on the loop thread. So the loop never sleeps, never paces to the display,
-and cannot host a platform that *pushes* frames (iOS, Android, web). None of the
-"only render when needed" machinery was ever built.
+Before this model the desktop loop busy-spun: the frame tick re-posted itself
+every iteration, `requestFrame` was an empty stub, and the GPU fence was awaited
+with a blocking `wait()` on the loop thread. So the loop never slept, never
+paced to the display, and could not host a platform that *pushes* frames (iOS,
+Android, web).
 
-This model fixes all of that with one shift: **frames are driven by a per-window
-vsync source that the app arms on demand, not by a platform-owned loop that calls
-the frame body.** Everything else - idle sleep, vsync pacing, async GPU
-completion, and platform-pushed frames - falls out of that.
+This model fixes all of that with one shift: **frames are requested on demand
+by the window and paced by the platform, which calls the frame body; there is no
+pacing object in the API.** Everything else - idle sleep, vsync pacing, async
+GPU completion, and platform-pushed frames - falls out of that.
 
 ## What a window is
 
@@ -39,38 +43,209 @@ The platform **reconciles** declared windows against available surfaces:
 | Android | one `Surface` per `Activity` | `surfaceCreated` / `surfaceDestroyed` |
 | web | one `<canvas>` | present while mounted |
 
-When the surface is absent (backgrounded), the **logical window persists** and its
-vsync goes quiet, so rendering simply pauses; it resumes when the surface
-reattaches. This is why *declare-and-reconcile* beats imperative window creation:
-the platform matches intent against reality instead of assuming it can conjure OS
-windows.
+When the surface is absent (backgrounded), the **logical window persists** and
+the platform produces no frames for it, so rendering simply pauses; it resumes
+when the surface reattaches. A minimised desktop window is the same case (see
+[The cut](#the-cut-proposed-awaiting-owner-decision)). This is why
+*declare-and-reconcile* beats imperative window creation: the platform matches
+intent against reality instead of assuming it can conjure OS windows.
 
-## vsync is a per-window, armable source
+## The frame contract
 
-Vsync is a `RunLoop` source (see [`runloop.md`](runloop.md)), in the same category
-as a socket or a timer - registered on the loop, its callback runs on the loop
-thread, and the idle loop blocks on it alongside everything else. Two things make
-it special:
+1. **Frames are requested; the platform paces them.** A window asks for a frame
+   (`requestFrame`, or the delay its frame callback returned). The platform
+   decides when the frame is produced and calls the frame callback, which
+   provides the window's contents for that frame. Nothing outside the platform
+   paces frames.
+2. **A frame's time is its intended present time.** `Frame::time` is the time
+   at which the platform intends the frame to reach the display, on the frame
+   timeline. The platform uses the best estimate it has: where the OS predicts
+   the present time (iOS, Android) it passes that prediction unquantised; on
+   desktop its estimate is the display's vblank grid, so `dt` is a whole
+   multiple of the refresh period. Quantising on desktop is not a mode; it
+   follows from which estimate the platform has.
+3. **`dt` counts from the window's own last frame.** A window's `Frame::dt` is
+   its frame time minus the time of its previous frame, so a window that sat
+   out ticks gets the whole gap (except across a cut, below). The `dt` of the
+   `Platform::run` callback counts from the previous tick.
+4. **The frame timeline is monotonic and excludes pauses.** Time never goes
+   backwards. A paused interval is not frame time; a step advances time by
+   exactly the caller's `dt`; a stall beyond the platform's cap is dropped.
+5. **Windows are independent.** Each window is paced as the platform decides.
+   The contract promises neither that two windows render on the same frames
+   nor that they see the same time.
+6. **The refresh period is not a constant.** The platform may re-read it for
+   every frame (mode change, DRR boost, VRR, a later variable-rate policy);
+   nothing caches it at startup.
 
-1. **It is per-window** - really per *display*, surfaced through the window, which
-   knows its display. Two monitors at 60/144 Hz each pace their own window. A
-   window owns its vsync source.
-2. **It is armable / maskable.** Unlike a socket ("ready when data arrives"), a
-   vsync tick is only wanted when a frame is pending. `requestFrame` arms it; after
-   a frame renders with nothing more wanted, it disarms and the loop stops waking
-   on it. That arm/disarm *is* the on-demand mechanism.
+### How the implementation keeps it
 
-Its `btl` backing differs per platform, but the frame scheduler sees one thing -
-"call me at the next frame boundary for this window":
+The implementation is **one app timeline**: the platform produces ticks, each
+window renders on the ticks it is due on and has a free in-flight slot, and
+every window rendered on a tick sees the tick's time. That is a choice of the
+implementation, not part of the contract.
 
-| platform | vsync backing |
+- **The tick's time is the main display's intended present time.** It is exact
+  for windows on that display and off by under one period on another.
+- **Mixed refresh rates:** the main display is the fastest display that has a
+  window wanting frames. A window on a slower display renders every Nth tick,
+  `N = ceil(its period / main period)`, with ratios within 5 percent snapped.
+- **Mobile:** only the main display's callback drives ticks, and its
+  prediction is the tick time. Predictions from two displays' callbacks need not
+  be monotonic in arrival order (a 60 Hz callback firing after a 120 Hz one can
+  predict an earlier present), so one timeline can take only one of them.
+- **Per-window time stays additive.** Window code must not depend on all
+  windows sharing a time. The per-window signal contexts already exist, so
+  giving each window its own display's time later changes the implementation,
+  not the contract.
+- **Pacing is private to the platform.** The backends share the scheduler in
+  `PlatformBase` through a protected hook: report the refresh period and a
+  recent vblank, start and stop vblank wakes, deliver a vblank. It is an
+  implementation detail, not API.
+
+## Vsync is the platform's business
+
+Vsync is a platform source that rides on the `RunLoop` (see
+[`runloop.md`](runloop.md)): its callback runs on the loop thread and the idle
+loop blocks on it alongside everything else. Two things make it special:
+
+1. **It is per display.** The platform maps windows to displays and paces each
+   window to its display (through the main display and a divisor, above).
+2. **It is armed only while a frame is pending.** Unlike a socket ("ready when
+   data arrives"), a vblank wake is only wanted when a frame is pending.
+   `requestFrame` arms it; after a frame renders with nothing more wanted, it
+   disarms and the loop stops waking on it. That arm/disarm *is* the on-demand
+   mechanism.
+
+| platform | pacing source |
 |---|---|
-| Windows | a **waitable-swapchain HANDLE** (the `addReadable(HANDLE)` kind the loop already has) |
-| GLX | a **refresh-interval timer** (no vsync fd to wait on) |
+| Windows | the Windows 11 compositor clock, loaded at runtime, on a waiter thread that posts to the loop; `IDXGIOutput::WaitForVBlank` on that thread where it is missing; a timer on the vblank grid below that |
+| X11 | X Present `PresentNotifyMSC` events on the X connection fd (no thread); a timer at the display rate where X Present is missing |
+| dummy | a timer at a fixed 16667 us period |
 | iOS / Android / web | a **native callback** (`CADisplayLink` / `AChoreographer` / `requestAnimationFrame`) that `post`s into the adapter loop |
 
-No new loop type: `ase` registers a source and adds a scheduling *policy*; it never
-owns iteration, so the mobile `RunLoopImpl`-as-adapter story holds.
+No new loop type: `ase` registers sources and keeps the scheduling policy; it
+never owns iteration, so the mobile `RunLoopImpl`-as-adapter story holds.
+
+## Desktop pacing
+
+Common to all desktop backends: every tick the platform queries the refresh
+period and computes the tick's intended present time `P` on the vblank grid, so
+`dt = P - P_prev = k * period` with `k >= 1`, capped as today, with `P_prev`
+shifted past paused intervals. Frame time stays the running sum of `dt`, so the
+one-timeline invariant holds.
+
+- **With vblank wakes** (the Windows waiter, X Present) the tick runs on the
+  wake; the frame it produces presents at the next vblank, so `P` is the wake
+  time plus one period.
+- **Without them** (the timer fallback, dummy) the scheduler phase-aligns a loop
+  timer to the grid from a known vblank, or from the loop start when none is
+  known, and `P` is the grid point after the tick.
+- **A first frame after idle** is produced at once on the wake, as today; its
+  `P` is the next grid point, so input latency does not grow.
+- **`nextFrameTime`** stays per window on the frame timeline. A window renders
+  on the first tick whose `P` is at or past its due time, so a scheduled update
+  (a caret blink) lands on the first vblank after it is due: at most one period
+  late, never early. The animating floor is the last frame plus one period
+  (times the window's divisor).
+- **Backpressure** is unchanged: a window without a free slot is skipped and
+  picked up on a later tick. While vblank wakes pace the loop the fence recheck
+  only refreshes counts; the in-flight budget bounds latency rather than
+  providing the pacing.
+- **Pause and step** stop and re-arm the vblank wake; a step never touches it
+  and its `dt` is the caller's, exact and unquantised.
+
+**Swap interval:** 0 while a real vblank wait paces the loop, since a blocking
+swap there is redundant and stalls the shared GL dispatcher (and, on GLX, holds
+the X lock against event handling); -1 (adaptive vsync,
+https://registry.khronos.org/OpenGL/extensions/EXT/GLX_EXT_swap_control_tear.txt )
+on the timer fallback, where the swap is the only real alignment, and for
+fullscreen windows. That windowed content does not tear at interval 0 under a
+compositor is unverified for independent flip and unredirected fullscreen,
+which is why fullscreen keeps -1.
+
+### Windows
+
+The compositor clock is loaded from `dcomp.dll` at runtime, with
+`IDXGIOutput::WaitForVBlank` as fallback, so the build does not require Windows
+11. Both block, so they run on a waiter thread that stamps the wake time, keeps
+it in a one-slot mailbox and `post`s to the loop only when no post is pending.
+While no frame is wanted the thread blocks on an "armed" event (with the
+compositor clock that event rides in the same wait). A wait returning much
+sooner than half a period (display off, device removed) counts as no vsync;
+after a few in a row the platform falls back to the timer until the next
+display change.
+
+| source | gives | verdict |
+|---|---|---|
+| `DCompositionWaitForCompositorClock` | wake per compositor frame; frame id, time, period via statistics | primary (Windows 11, build 22000) |
+| `IDXGIOutput::WaitForVBlank` | wake per vblank, per output | fallback (DXGI 1.0) |
+| timer + `DwmGetCompositionTimingInfo` | period and vblank phase | last fallback |
+| blocking `SwapBuffers` at interval -1 | implicit alignment, blocks the GL thread | today |
+| `D3DKMTWaitForVerticalBlankEvent` | as `WaitForVBlank` | rejected |
+| `DwmFlush` | nothing | rejected |
+| DXGI frame-latency waitable | a "start the next frame" slot | rejected for WGL |
+
+- `DCompositionWaitForCompositorClock` halts a thread until the next compositor
+  clock signal or until one of the given handles fires, and returns at once with
+  `STATUS_GRAPHICS_PRESENT_OCCLUDED` when the display is off:
+  https://learn.microsoft.com/en-us/windows/win32/api/dcomp/nf-dcomp-dcompositionwaitforcompositorclock .
+  The clock is a display-independent heartbeat that follows DRR boosts and
+  replaces `WaitForVBlank`; it is a wait rather than an event so the vblank
+  interrupt can be turned off when nothing waits. Per-frame timing comes from
+  `DCompositionGetFrameId` / `DCompositionGetStatistics` and
+  `IDCompositionDevice::GetFrameStatistics` (`nextEstimatedFrameTime`, a
+  candidate for a predicted `P` later; its semantics are unverified):
+  https://learn.microsoft.com/en-us/windows/win32/directcomp/compositor-clock/compositor-clock .
+- `IDXGIOutput::WaitForVBlank` halts a thread until the next vblank of an
+  output:
+  https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgioutput-waitforvblank .
+  Its behaviour with the display off or under DRR is undocumented.
+- `DwmGetCompositionTimingInfo` gives `qpcRefreshPeriod` and `qpcVBlank`; since
+  Windows 8.1 its `hwnd` must be NULL:
+  https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmgetcompositiontiminginfo .
+  Per-monitor rates for the multi-monitor stage would come from
+  `EnumDisplaySettings` or `QueryDisplayConfig` (unverified).
+- Rejected: `D3DKMTWaitForVerticalBlankEvent` is a driver-kit thunk that adds
+  nothing over `WaitForVBlank`
+  (https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/nf-d3dkmthk-d3dkmtwaitforverticalblankevent );
+  `DwmFlush` waits for the caller's own outstanding updates, so its wake time
+  with nothing pending is unspecified
+  (https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/nf-dwmapi-dwmflush );
+  the frame-latency waitable needs a DXGI swapchain
+  (https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_3/nf-dxgi1_3-idxgiswapchain2-getframelatencywaitableobject ),
+  which WGL reaches only through `WGL_NV_DX_interop2`
+  (https://registry.khronos.org/OpenGL/extensions/NV/WGL_NV_DX_interop2.txt ),
+  replacing the whole present path - and it is backpressure, not a clock.
+
+### X11
+
+X Present is an optional dependency (`libXpresent` or xcb-present); without it
+the platform uses a timer at the display rate. `XPresentNotifyMSC` requests a
+`PresentCompleteNotify` event carrying `ust` and `msc`, cancelled if the window
+is destroyed:
+https://manpages.opensuse.org/Leap-15.6/libXpresent-devel/XPresentNotifyMSC.3.en.html ,
+https://www.mankier.com/3/xcb_present_notify_msc .
+The events arrive on the X connection, which is already the loop's wake source,
+so no thread is needed: event handling delivers the vblank, and arming sends one
+request per tick.
+
+- `GLX_OML_sync_control` gives the rate (`glXGetMscRateOML`), but its waits
+  block the calling thread and need a current context, with no fd:
+  https://registry.khronos.org/OpenGL/extensions/OML/GLX_OML_sync_control.txt .
+  It serves only as a rate query.
+- `GLX_SGI_video_sync` blocks and needs a current direct context; rejected:
+  https://registry.khronos.org/OpenGL/extensions/SGI/GLX_SGI_video_sync.txt .
+- The RandR rate of the CRTC's mode, `dotClock / (hTotal * vTotal)`, with
+  `RRScreenChangeNotify` on changes, is the other rate source (unverified).
+
+### Dummy, headless and steps
+
+The dummy platform reports a fixed 16667 us period with no phase; the timer
+path makes `dt` whole multiples of it, with no special case. A step resets
+`P_prev` to now, so the first tick after a stepped pause counts from the
+resume. A virtual test clock would replace the wall clock behind `P`, not add a
+source.
 
 ## The cadence
 
@@ -88,13 +263,14 @@ Per window, the frame scheduler is a two-state machine:
 - **idle**: `observe` is armed on the window's root signal; the loop sleeps. The
   window renders nothing.
 - **idle -> active**: an external leaf invokes `observe`'s stored callback, which
-  calls `requestFrame` and arms the window's vsync.
-- **active tick** (on a vsync fire): advance the window's frame-time signal,
-  evaluate the graph to build the render tree, render it, and submit with an
-  async fence. The **render result reports whether animations are still running**.
+  calls `requestFrame` and so asks the platform for a frame.
+- **active tick** (on a frame the platform produces): advance the window's
+  frame-time signal to the frame's intended present time, evaluate the graph to
+  build the render tree, render it, and submit with an async fence. The
+  **render result reports whether animations are still running**.
 - **active -> active**: still animating -> `requestFrame` again (stay armed).
-- **active -> idle**: nothing animating -> **re-arm `observe`**, disarm vsync,
-  sleep.
+- **active -> idle**: nothing animating -> **re-arm `observe`**, request no
+  frame, sleep.
 
 Two drivers, cleanly separated: **`observe` drives idle -> active** (discrete
 external changes), and the **render result drives active -> active** (animation).
@@ -148,38 +324,130 @@ the pipeline never queues more than N frames deep and never stalls the loop thre
 The cost is a touch of latency the frame after a stall actually resolves - an
 acceptable trade for a responsive loop.
 
+## The cut (proposed, awaiting owner decision)
+
+A **cut** is an interval in which a window is not rendered although it lives:
+minimised (decided: minimised windows are not rendered), later also fully
+occluded, and on mobile an app whose surface went away. Rule 3 makes it a
+problem: if `dt` counts from the window's own last frame, the first frame after
+a long cut gets the whole cut as `dt`, and anything integrating `dt` jumps.
+
+**What exists today.** Nothing detects a cut. The WGL window handles `WM_SIZE`
+only to resync the client area and ignores `WM_PAINT`; nothing calls
+`IsIconic` (`src/ase/src/windows/wglwindow.cpp`). The GLX window requests a
+frame on `Expose`, ignores `MapNotify` and does not handle `UnmapNotify` or
+`VisibilityNotify` (`src/ase/src/glx/glxwindow.cpp`). `isVisible` reports only
+the app's own `setVisible`. A window's `lastFrameTime` and `nextFrameTime` are
+positions on the shared timeline that simply stay put while it is not rendered
+(`src/ase/src/genericwindow.cpp`). The timeline already drops a long gap: a
+tick's `dt` is capped at four frame steps or the scheduled wait, and a pause is
+excluded exactly (`src/ase/src/platformbase.cpp`). `bqui::Window` exposes a
+title, `onClose` and `close`, and no state (`src/bqui/include/bqui/window.h`).
+
+**Options.**
+
+- (a) **Drop the cut from `dt`**, as stalls and pauses are dropped: the first
+  frame after a cut is treated like a window's first frame and gets the tick's
+  `dt`. Its time is the current timeline time, so animations that read absolute
+  time (avg's) land where they would have been. Optionally the frame also
+  carries a discontinuity flag.
+- (b) **Report the state**: the platform tells the window it is suspended or
+  resumed, and `bqui::Window` exposes that as a signal app code can observe
+  (pause a video, stop polling).
+- (c) **Both.**
+
+**Recommendation: (c), without a flag on the frame.**
+
+1. A window that is cut is skipped by the scheduler and by rendering, and does
+   not count as wanting frames. So when every window is cut the loop idles.
+2. The cut is excluded from that window's `dt` (option a). A flag on `Frame`
+   would say the same thing a second time; add one only if a consumer needs it.
+3. While **every** window is cut, app time stops: the interval is treated like
+   a pause, not frame time, and the first tick after it gets one period. Today's
+   cap already drops all but four frame steps; this makes it exact. While only
+   **one of several** windows is cut, the timeline runs on for the others and
+   the cut window resumes at the current time.
+4. The platform reports suspend and resume per window, as it reports close;
+   `bqui::Window` exposes it as a `bool` signal. The change is delivered on the
+   app context in a tick of its own, which runs even when no window renders.
+5. Sources: Windows `WM_SIZE` with `SIZE_MINIMIZED` / `SIZE_RESTORED`
+   (https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-size ); X11
+   `UnmapNotify` / `MapNotify`, since iconifying unmaps a window (unverified
+   across window managers); on mobile the surface detaching and reattaching.
+   Occlusion is left for later.
+
+The mobile case is the same mechanism: a backgrounded app has every window cut,
+so its app time stops and each window reports suspended, then resumed.
+
 ## Per-window independence
 
-Each window owns its **surface, signal context, vsync source, `observe`
-registration, `requestFrame` state, and frame-time signal**. Nothing is shared, so
-windows on different displays tick at different rates and idle independently. The
-"one fused app frame" of the current `App` (evaluate the graph once, advance all
-windows together) is a **v1 collapse** - drive every window off one clock - kept
-only because it is simpler for same-refresh desktop. The per-window signal contexts
-already exist, so relaxing the collapse into true independence is additive, not a
-rewrite. The frame-time signal is per-window from the start precisely so that
-collapse is a policy choice, not a structural one.
+The contract treats windows as independent: each window has its own **surface,
+signal context, `observe` registration and `requestFrame` state**, and may be
+paced to its own display. The implementation uses one app timeline (one `Frame`
+per tick, shared by the windows rendered on it; see [How the implementation
+keeps it](#how-the-implementation-keeps-it)), kept because it is simpler and
+exact for same-refresh desktop. Per-window time is additive: the per-window
+signal contexts already exist, so relaxing the shared timeline into per-window
+time is a change of policy, not of structure.
 
 ## What lives where
 
-- **`btl::RunLoop`** - unchanged. Readable/timer/post is enough; the HANDLE source
-  already covers a waitable swapchain. Frames and vsync stay out of it.
-- **`ase`** - the per-window vsync source and the frame scheduler (arm/disarm,
-  render, async fence). On the push platforms the vsync callback feeds the adapter
+- **`btl::RunLoop`** - unchanged. Readable/timer/post is enough; a waiter
+  thread `post`s and X Present arrives on the X fd. Frames and vsync stay out
+  of it.
+- **`ase`** - the pacing: the per-display vblank wake and its fallbacks, the
+  frame scheduler (arm/disarm, render, async fence), the frame timeline, and
+  cut detection. On the push platforms the display callback feeds the adapter
   loop.
-- **`bqui`** - `FrameClock` as the policy over the scheduler (`observe` wiring, the
-  cadence state machine, `requestFrame`, animation continuation), and the
-  window/surface reconciliation in `App`. The frame callback's result reports
-  "wants another frame" (animating), distinct from the old "shut down" bool.
+- **`bqui`** - the frame policy over the scheduler (`observe` wiring, the
+  cadence state machine, `requestFrame`, animation continuation), the
+  window/surface reconciliation in `App`, and the window state signal. The
+  frame callback's result reports "wants another frame" (animating), distinct
+  from the old "shut down" bool.
 
-## First implementation and non-goals
+## Implemented today and planned
 
-- **Desktop first**, both backings: the waitable-swapchain HANDLE on Windows and
-  the refresh-interval timer on GLX. The iOS/Android/web vsync sources are deferred
-  behind the same source abstraction; the point of the abstraction is that they
-  slot in without reshaping the scheduler.
-- **v1 may keep the single-clock collapse** (one vsync drives the app frame) while
-  building everything per-window underneath, so the multi-refresh, per-window-paced
-  case is *designed for* but not necessarily *shipped* first.
-- The window/surface split is introduced now, because it is what makes the model
-  mobile-ready and it degrades to "surface always present" on desktop at no cost.
+**Implemented:** on-demand frames (`requestFrame`, the frame callback's delay,
+`observe`, idle sleep); fence backpressure, polled; one frame body and one
+frame timeline across run, pause, step and resume, with stalls past the cap
+dropped; per-window signal contexts. Every window rendered on a tick receives
+the tick's `dt`.
+
+**Not implemented:** everything that makes a frame's time a present time. The
+cadence is a fixed `RunConfig::frameStep` read once at loop start (60 Hz on GLX
+and dummy, the 16667 us default on WGL); no backend queries a refresh rate.
+`dt` is real elapsed time, not quantised. The only vblank alignment is the
+blocking swap at interval -1 on the GL dispatcher. Minimised windows are
+neither detected nor skipped. Nothing consumes `dt` in the toolkit today
+(avg reads absolute time), so the per-window `dt` change is latent.
+
+**Stages.** Each is platform-internal and separately mergeable; none changes
+the public API.
+
+1. **Per-window `dt`.** A window gets `dt` from its own last frame (the tick's
+   `dt` for a first frame). Unit-testable with the dummy platform and
+   pause/step on every CI leg.
+2. **Per-tick period and grid-aligned frame times.** `RunConfig` and the frozen
+   frame step go; the period is queried every tick (WGL from
+   `DwmGetCompositionTimingInfo`, GLX from RandR or `glXGetMscRateOML`, dummy
+   fixed); `P` lies on the grid and `dt` is a whole number of periods. Fixes
+   120/144 Hz displays running at 60. The dummy path is checked on CI; the
+   others by hand (Tracy on a high-rate monitor).
+3. **Windows waiter.** Compositor clock with the `WaitForVBlank` fallback and
+   the guards; interval 0 while it paces. Manual check only, since the real
+   swap paths are dark on CI.
+4. **X Present.** The optional dependency, `NotifyMSC` through event handling;
+   interval 0 while it paces. Checked by hand on an X server and Xwayland.
+5. **Multi-monitor.** Window-to-display mapping, the main display as the
+   fastest one with a window wanting frames, per-window divisors, invalidation
+   on display changes. Needs two monitors at different rates.
+6. **The cut**, once decided: detect minimise, skip cut windows, the window
+   state signal.
+
+Later: predicted `P` from `nextEstimatedFrameTime` or Wayland presentation
+feedback; occlusion; per-window time; the variable-rate policy.
+
+**Non-goals.** Fully separated per-window loops (see
+[`render-architecture.md`](render-architecture.md), "Cadence"). The
+window/surface split degrades to "surface always present" on desktop at no
+cost.
