@@ -427,10 +427,7 @@ PlatformBase::DisplayTiming WglPlatform::displayTiming()
                     frequency.QuadPart);
 
         if (timing.period.count() > 0)
-        {
-            vblankWaiter_->setPeriod(timing.period);
             return timing;
-        }
     }
 
     auto now = std::chrono::steady_clock::now();
@@ -445,7 +442,6 @@ PlatformBase::DisplayTiming WglPlatform::displayTiming()
 
     timing.period = fallbackPeriod_;
     timing.vblank = std::nullopt;
-    vblankWaiter_->setPeriod(timing.period);
 
     return timing;
 }

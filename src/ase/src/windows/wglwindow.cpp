@@ -521,7 +521,10 @@ PresentStatus WglWindow::present()
             int wanted = tearing && context.hasSwapControlTear(dispatched)
                 ? -1
                 : interval;
-            if (swapInterval_ != wanted)
+            // Drivers keep the interval per window or per context, and the
+            // context is shared between windows.
+            if (swapInterval_ != wanted
+                    || context.getSwapInterval(dispatched) != wanted)
             {
                 context.setSwapInterval(dispatched, *this, wanted);
                 swapInterval_ = wanted;

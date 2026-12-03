@@ -2,7 +2,6 @@
 
 #include <dxgi.h>
 
-#include <optional>
 #include <utility>
 
 namespace ase
@@ -13,8 +12,14 @@ namespace
     // A compositor clock wait that sees no tick for this long has failed.
     constexpr DWORD kCompositorClockTimeoutMs = 250;
 
-    // Failed or early wakes in a row before the waiter counts as lost.
+    // A wait shorter than this did not block, so it saw no vblank.
+    constexpr std::chrono::milliseconds kMinVblankWait{ 1 };
+
+    // Failed or non-blocking waits in a row before the waiter counts as lost.
     constexpr int kMaxBadWakes = 3;
+
+    // How often a lost waiter tries its vblank source again.
+    constexpr DWORD kRetryIntervalMs = 2000;
 
     IDXGIOutput* findPrimaryOutput(IDXGIFactory1& factory)
     {
@@ -99,11 +104,6 @@ void VblankWaiter::setArmed(bool armed)
         ResetEvent(armEvent_);
 }
 
-void VblankWaiter::setPeriod(std::chrono::microseconds period)
-{
-    period_ = period.count();
-}
-
 void VblankWaiter::retry()
 {
     SetEvent(retryEvent_);
@@ -132,11 +132,12 @@ void VblankWaiter::run()
             closeSource();
         }
 
-        if (WaitForMultipleObjects(2, handles, FALSE, INFINITE)
-                != WAIT_OBJECT_0 + 1)
-        {
+        DWORD woken = WaitForMultipleObjects(2,
+                handles,
+                FALSE,
+                kRetryIntervalMs);
+        if (woken != WAIT_OBJECT_0 + 1 && woken != WAIT_TIMEOUT)
             return;
-        }
     }
 }
 
@@ -145,7 +146,6 @@ bool VblankWaiter::pace()
     HANDLE const handles[] = { stopEvent_, armEvent_ };
 
     int badWakes = 0;
-    std::optional<Clock::time_point> lastWake;
 
     for (;;)
     {
@@ -155,16 +155,13 @@ bool VblankWaiter::pace()
             return true;
         }
 
+        auto start = Clock::now();
         bool ok = waitForVblank();
         if (WaitForSingleObject(stopEvent_, 0) == WAIT_OBJECT_0)
             return true;
 
         auto now = Clock::now();
-        auto period = std::chrono::microseconds(period_.load());
-        bool early = lastWake && now - *lastWake < period / 2;
-        lastWake = now;
-
-        if (!ok || early)
+        if (!ok || now - start < kMinVblankWait)
         {
             if (++badWakes >= kMaxBadWakes)
                 return false;

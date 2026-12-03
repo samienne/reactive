@@ -13,6 +13,8 @@
 
 #include <windows.h>
 
+#include <optional>
+
 namespace ase
 {
     class WglPlatform;
@@ -34,12 +36,16 @@ namespace ase
                 WglWindow const& window,
                 int interval);
 
+        // The swap interval last set through this context.
+        std::optional<int> getSwapInterval(Dispatched) const;
+
     private:
         WglPlatform& platform_;
         HGLRC context_;
         HDC hdc_;
         PFNWGLSWAPINTERVALEXTPROC wglSwapInterval_ = nullptr;
         bool swapControlTear_ = false;
+        std::optional<int> swapInterval_;
     };
 } // namespace ase
 

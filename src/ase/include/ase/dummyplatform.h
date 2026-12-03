@@ -65,6 +65,8 @@ namespace ase
          */
         void vblank(Clock::time_point time);
 
+        using PlatformBase::lastPresentTime;
+
     protected:
         void handleEvents() override;
         DisplayTiming displayTiming() override;

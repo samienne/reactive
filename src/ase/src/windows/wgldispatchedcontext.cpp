@@ -205,6 +205,13 @@ void WglDispatchedContext::setSwapInterval(Dispatched dispatched,
 
     if (wglSwapInterval_)
         wglSwapInterval_(interval);
+
+    swapInterval_ = interval;
+}
+
+std::optional<int> WglDispatchedContext::getSwapInterval(Dispatched) const
+{
+    return swapInterval_;
 }
 
 } // namespace ase

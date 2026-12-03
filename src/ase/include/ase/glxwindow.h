@@ -31,10 +31,10 @@
 #include <X11/X.h>
 
 #include <array>
-#include <optional>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 union _XEvent;

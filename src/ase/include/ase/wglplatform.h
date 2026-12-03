@@ -39,20 +39,6 @@ namespace ase
 
         static std::string getLastErrorString();
 
-        /**
-         * @brief Whether a vblank wait, rather than the timer, paces frames.
-         *
-         * Any thread.
-         */
-        bool isVblankPaced() const;
-
-        /**
-         * @brief Note that the display configuration changed.
-         *
-         * Lets a vblank wait that had failed try again.
-         */
-        void displayChanged();
-
         // From PlatformImpl
         Window makeWindow(RenderContext& context, Vector2i size,
                 bool headless) override;
@@ -67,6 +53,15 @@ namespace ase
         std::vector<std::weak_ptr<WindowBase>>& getRenderWindows() override;
 
     private:
+        friend class WglWindow;
+
+        // Whether a vblank wait, rather than the timer, paces frames; any
+        // thread.
+        bool isVblankPaced() const;
+
+        // Lets a lost vblank wait try again after a display change.
+        void displayChanged();
+
         HWND dummyWindow_ = nullptr;
         HGLRC dummyContext_ = nullptr;
         HDC dummyDc_ = nullptr;

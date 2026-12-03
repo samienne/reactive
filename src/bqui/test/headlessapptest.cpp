@@ -63,6 +63,70 @@ namespace
                 });
     }
 
+    using Clock = std::chrono::steady_clock;
+
+    // Delivers the vblanks of a grid from the loop's own thread while the
+    // loop waits for them: on each timer firing, the latest grid point at or
+    // before it. Stops the loop after ten seconds so a test cannot hang.
+    class LoopVblanks
+    {
+    public:
+        LoopVblanks(btl::RunLoop& loop,
+                ase::DummyPlatform& dummy,
+                Clock::time_point origin,
+                std::chrono::microseconds period) :
+            dummy_(dummy),
+            origin_(origin),
+            period_(period)
+        {
+            loop.post([this](btl::RunLoop::Controller& controller)
+                    {
+                        deadline_ = controller.addTimer(
+                                std::chrono::seconds(10),
+                                [](btl::RunLoop::Controller& c)
+                                {
+                                    ADD_FAILURE() << "the test timed out";
+                                    c.stop();
+                                });
+                        fire(controller);
+                    });
+        }
+
+        std::optional<Clock::time_point> lastWake() const
+        {
+            return lastWake_;
+        }
+
+    private:
+        void fire(btl::RunLoop::Controller& controller)
+        {
+            timer_.detach();
+
+            auto now = Clock::now();
+            auto latest = origin_ + (now - origin_) / period_ * period_;
+            if (dummy_.areVblankWakesOn() && latest != lastWake_)
+            {
+                lastWake_ = latest;
+                dummy_.vblank(latest);
+            }
+
+            timer_ = controller.addTimer(
+                    std::chrono::ceil<std::chrono::microseconds>(
+                        latest + period_ - now),
+                    [this](btl::RunLoop::Controller& c)
+                    {
+                        fire(c);
+                    });
+        }
+
+        ase::DummyPlatform& dummy_;
+        Clock::time_point origin_;
+        std::chrono::microseconds period_;
+        std::optional<Clock::time_point> lastWake_;
+        btl::RunLoop::Timer timer_;
+        btl::RunLoop::Timer deadline_;
+    };
+
     void runScript(AnyWidget content,
             std::function<void(App&, ase::PauseToken&)> script)
     {
@@ -343,7 +407,8 @@ TEST(headlessApp, windowCursorDefaultsToArrowAndRoundTrips)
 
     for (bool headless : { false, true })
     {
-        auto window = platform.makeWindow(context, ase::Vector2i(200, 100),
+        auto window = platform.makeWindow(context,
+                ase::Vector2i(200, 100),
                 headless);
 
         EXPECT_TRUE(window.getCursor() == ase::Cursor());
@@ -952,17 +1017,29 @@ TEST(headlessApp, vblankWakesPaceAnAnimation)
     auto context = platform.makeRenderContext();
     auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
 
-    constexpr std::chrono::microseconds kPeriod{ 5000 };
+    // Long enough that timer slack cannot make a wake count as late.
+    constexpr std::chrono::microseconds kPeriod{ 25000 };
+    auto origin = Clock::now();
     dummy.setRefreshPeriod(kPeriod);
+    dummy.setVblank(origin);
     dummy.setVblankWakesEnabled(true);
 
-    std::vector<ase::Frame> frames;
+    LoopVblanks vblanks(loop, dummy, origin, kPeriod);
+
+    struct Tick
+    {
+        std::chrono::microseconds dt;
+        Clock::time_point present;
+        std::optional<Clock::time_point> wake;
+    };
+
+    std::vector<Tick> ticks;
+    int frames = 0;
     std::optional<bool> wakesOnWhenIdle;
-    window.setFrameCallback([&](ase::Frame const& frame)
+    window.setFrameCallback([&](ase::Frame const&)
             -> std::optional<std::chrono::microseconds>
             {
-                frames.push_back(frame);
-                if (frames.size() < 5)
+                if (++frames < 6)
                     return std::chrono::microseconds(0);
 
                 loop.post([&](btl::RunLoop::Controller& controller)
@@ -973,38 +1050,120 @@ TEST(headlessApp, vblankWakesPaceAnAnimation)
                 return std::nullopt;
             });
 
-    // Wakes come every four periods, so frames paced by them are at least
-    // two periods apart where the timer alone would tick every period.
-    std::atomic<bool> done = false;
-    std::thread vblanks([&]
+    platform.run([&](ase::Frame const& frame)
             {
-                auto deadline = std::chrono::steady_clock::now()
-                    + std::chrono::seconds(10);
-                while (!done && std::chrono::steady_clock::now() < deadline)
-                {
-                    std::this_thread::sleep_for(4 * kPeriod);
-                    if (dummy.areVblankWakesOn())
-                        dummy.vblank(std::chrono::steady_clock::now());
-                }
-
-                if (!done)
-                    stopLoop(loop);
+                ticks.push_back(Tick{
+                        frame.dt,
+                        dummy.lastPresentTime(),
+                        vblanks.lastWake() });
+                return true;
             });
 
-    platform.run([](ase::Frame const&) { return true; });
-
-    done = true;
-    vblanks.join();
-
-    ASSERT_EQ(5u, frames.size());
-    for (std::size_t i = 1; i < frames.size(); ++i)
+    ASSERT_EQ(6, frames);
+    ASSERT_EQ(6u, ticks.size());
+    for (std::size_t i = 1; i < ticks.size(); ++i)
     {
-        EXPECT_GE(frames[i].dt.count(), 2 * kPeriod.count());
-        EXPECT_EQ(0, frames[i].dt.count() % kPeriod.count());
+        EXPECT_GT(ticks[i].dt.count(), 0);
+        EXPECT_EQ(0, ticks[i].dt.count() % kPeriod.count());
+        ASSERT_TRUE(ticks[i].wake.has_value());
+        EXPECT_EQ(*ticks[i].wake + kPeriod, ticks[i].present);
+        EXPECT_GE(ticks[i].present - ticks[i - 1].present, kPeriod);
     }
 
     ASSERT_TRUE(wakesOnWhenIdle.has_value());
     EXPECT_FALSE(*wakesOnWhenIdle);
+}
+
+TEST(headlessApp, aVblankWakeTicksOnlyForAFrameThatReachesItsDueTime)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto& dummy = platform.getImpl<ase::DummyPlatform>();
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    // The wakes come 0.4 periods after the grid of the first frame, so the
+    // first wake's frame would present 1.4 periods after it, short of the
+    // window's due time.
+    constexpr std::chrono::microseconds kPeriod{ 40000 };
+    auto origin = Clock::now();
+    dummy.setRefreshPeriod(kPeriod);
+    dummy.setVblank(origin);
+    dummy.setVblankWakesEnabled(true);
+
+    LoopVblanks vblanks(loop, dummy, origin + kPeriod * 4 / 10, kPeriod);
+
+    std::vector<std::chrono::microseconds> frames;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(frame.time);
+                if (frames.size() == 1)
+                    return kPeriod * 13 / 10;
+
+                stopLoop(loop);
+                return std::nullopt;
+            });
+
+    std::vector<std::chrono::microseconds> ticks;
+    std::optional<Clock::time_point> present;
+    std::optional<Clock::time_point> wake;
+    platform.run([&](ase::Frame const& frame)
+            {
+                ticks.push_back(frame.time);
+                present = dummy.lastPresentTime();
+                wake = vblanks.lastWake();
+                return true;
+            });
+
+    ASSERT_EQ(2u, ticks.size());
+    ASSERT_EQ(2u, frames.size());
+    EXPECT_EQ(2 * kPeriod, frames[1] - frames[0]);
+    ASSERT_TRUE(wake.has_value());
+    EXPECT_EQ(*wake + kPeriod, *present);
+}
+
+TEST(headlessApp, aTickWaitingForAVblankWakeThatNeverComesStillRuns)
+{
+    btl::RunLoop loop;
+    auto platform = ase::makeDummyPlatform(loop);
+    auto& dummy = platform.getImpl<ase::DummyPlatform>();
+    auto context = platform.makeRenderContext();
+    auto window = platform.makeWindow(context, ase::Vector2i(200, 100), false);
+
+    dummy.setVblankWakesEnabled(true);
+
+    btl::RunLoop::Timer deadline;
+    loop.post([&](btl::RunLoop::Controller& controller)
+            {
+                deadline = controller.addTimer(std::chrono::seconds(10),
+                        [](btl::RunLoop::Controller& c)
+                        {
+                            ADD_FAILURE() << "the test timed out";
+                            c.stop();
+                        });
+            });
+
+    std::vector<ase::Frame> frames;
+    bool sawWakes = false;
+    window.setFrameCallback([&](ase::Frame const& frame)
+            -> std::optional<std::chrono::microseconds>
+            {
+                frames.push_back(frame);
+                sawWakes = sawWakes || dummy.areVblankWakesOn();
+                if (frames.size() < 4)
+                    return std::chrono::microseconds(0);
+
+                stopLoop(loop);
+                return std::nullopt;
+            });
+
+    platform.run([](ase::Frame const&) { return true; });
+
+    EXPECT_TRUE(sawWakes);
+    ASSERT_EQ(4u, frames.size());
+    for (auto const& frame : frames)
+        EXPECT_EQ(0, frame.dt.count() % kDummyPeriod.count());
 }
 
 TEST(headlessApp, lostVblankWakesFallBackToTheTimer)
@@ -1070,7 +1229,8 @@ TEST(headlessApp, windowTearingIsOffByDefaultAndRoundTrips)
 
     for (bool headless : { false, true })
     {
-        auto window = platform.makeWindow(context, ase::Vector2i(200, 100),
+        auto window = platform.makeWindow(context,
+                ase::Vector2i(200, 100),
                 headless);
 
         EXPECT_FALSE(window.isTearingAllowed());

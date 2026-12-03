@@ -12,14 +12,12 @@ struct IDXGIOutput;
 namespace ase
 {
     /**
-     * @brief Waits for the display's vblanks on a thread of its own.
+     * @brief Wakes on the display's vblanks.
      *
-     * Waits on the compositor clock where Windows has it, and on the primary
-     * output's `IDXGIOutput::WaitForVBlank` otherwise. While armed, every wake
-     * is passed to `onVblank` on the waiter thread. Wakes that fail or come
-     * much sooner than half a period apart a few times in a row mark the
-     * waiter lost: it calls `onLost` on the waiter thread and stays
-     * unavailable until `retry()`.
+     * While armed, every wake is passed to `onVblank`. When the wakes stop
+     * working the waiter becomes unavailable and calls `onLost`; it tries
+     * again on `retry()` and every few seconds. Both callbacks run on a
+     * thread of the waiter's own.
      */
     class VblankWaiter
     {
@@ -48,16 +46,9 @@ namespace ase
         void setArmed(bool armed);
 
         /**
-         * @brief Set the refresh period a wake is checked against.
-         *
-         * Any thread.
-         */
-        void setPeriod(std::chrono::microseconds period);
-
-        /**
          * @brief Reopen the vblank source after it was lost.
          *
-         * Any thread; called on a display change.
+         * Any thread.
          */
         void retry();
 
@@ -71,7 +62,7 @@ namespace ase
         // Waits while armed until stopped (true) or the wakes fail (false).
         bool pace();
 
-        // One vblank wait; false when it failed or was cut short.
+        // One vblank wait; false when it failed.
         bool waitForVblank();
 
         bool openSource();
@@ -86,7 +77,6 @@ namespace ase
         HANDLE retryEvent_ = nullptr;
 
         std::atomic<bool> available_ = false;
-        std::atomic<std::chrono::microseconds::rep> period_ = 16667;
 
         // Waiter thread only.
         HMODULE dcomp_ = nullptr;

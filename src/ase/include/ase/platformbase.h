@@ -96,9 +96,17 @@ namespace ase
          * @brief Wake the loop for a vblank at `time`.
          *
          * Safe from any thread. A vblank delivered while an earlier one is
-         * still pending replaces it.
+         * still pending replaces it, and one not later than the last handled
+         * is ignored.
          */
         void deliverVblank(Clock::time_point time);
+
+        /**
+         * @brief The intended present time of the last frame.
+         *
+         * Loop thread only.
+         */
+        Clock::time_point lastPresentTime() const;
 
         /** @brief The OS handle the loop waits on for input, drained via
          * `handleEvents()`.
@@ -154,6 +162,12 @@ namespace ase
         Clock::time_point presentTime(Clock::time_point t,
                 DisplayTiming const& timing) const;
 
+        // The whole number of periods, at least one, from the last present
+        // time to `present`, so `dt` stays on the grid when the vblank
+        // jitters or a resume shifted the last present time off it.
+        std::chrono::microseconds dtUntil(Clock::time_point present,
+                std::chrono::microseconds period) const;
+
         // When to tick for a present time at or after `due`: one period
         // before it.
         Clock::time_point tickTimeFor(Clock::time_point due,
@@ -177,6 +191,9 @@ namespace ase
         // off-thread by deliverVblank().
         std::atomic<Clock::rep> vblankTime_ = 0;
         std::atomic<bool> vblankPosted_ = false;
+
+        // The last handled vblank; loop thread.
+        Clock::rep lastVblank_ = 0;
 
         // Whether the backend was last told to deliver vblanks; loop thread.
         bool vblankWakesOn_ = false;
