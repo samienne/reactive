@@ -1429,7 +1429,8 @@ TEST(headlessApp, aLoopWithEveryWindowSuspendedIdles)
     platform.run([&](ase::Frame const&)
             {
                 ++ticks;
-                if (frames.size() == 3 && !dummy.isSuspended()
+                if (frames.size() == 3
+                        && !dummy.isSuspended()
                         && !ticksWhileSuspended)
                 {
                     dummy.setSuspended(true);
@@ -1470,8 +1471,9 @@ TEST(headlessApp, windowReportsSuspendedAsASignal)
     app.platform(platform);
     app.headless(false);
 
+    auto text = bq::signal::makeInput<std::string>("a");
     auto w = window(bq::signal::constant<std::string>("Test"));
-    app.addWindow(w, label("a"));
+    app.addWindow(w, label(text.signal));
 
     std::vector<bool> states;
     auto suspended = w.isSuspended();
@@ -1482,37 +1484,30 @@ TEST(headlessApp, windowReportsSuspendedAsASignal)
                 return true;
             });
 
-    constexpr std::chrono::milliseconds kWait{ 50 };
-    btl::RunLoop::Timer step;
     std::uint64_t framesBefore = 0;
     std::uint64_t framesWhileSuspended = 0;
     std::uint64_t framesAfter = 0;
     std::vector<bool> statesWhileSuspended;
 
-    auto finish = [&](btl::RunLoop::Controller& controller)
-    {
-        framesAfter = test::FrameDriver::windowFrames(app, 0);
-        controller.stop();
-    };
-
-    auto resume = [&](btl::RunLoop::Controller& controller)
-    {
-        framesWhileSuspended = test::FrameDriver::windowFrames(app, 0);
-        statesWhileSuspended = states;
-        test::WindowInput::setSuspended(app, 0, false);
-        step = controller.addTimer(kWait, finish);
-    };
-
-    auto suspend = [&](btl::RunLoop::Controller& controller)
-    {
-        framesBefore = test::FrameDriver::windowFrames(app, 0);
-        test::WindowInput::setSuspended(app, 0, true);
-        step = controller.addTimer(kWait, resume);
-    };
-
     loop.post([&](btl::RunLoop::Controller& controller)
             {
-                step = controller.addTimer(kWait, suspend);
+                auto token = platform.pause();
+                framesBefore = stepUntilNoFrame(app, token);
+
+                test::WindowInput::setSuspended(app, 0, true);
+                text.handle.set("b");
+                for (int i = 0; i < 10; ++i)
+                    token.step(kFrameStep);
+
+                framesWhileSuspended = test::FrameDriver::windowFrames(app, 0);
+                statesWhileSuspended = states;
+
+                test::WindowInput::setSuspended(app, 0, false);
+                for (int i = 0; i < 10; ++i)
+                    token.step(kFrameStep);
+
+                framesAfter = test::FrameDriver::windowFrames(app, 0);
+                controller.stop();
             });
 
     app.run(std::move(running));
@@ -1520,7 +1515,7 @@ TEST(headlessApp, windowReportsSuspendedAsASignal)
     EXPECT_EQ((std::vector<bool>{ false, true }), statesWhileSuspended);
     EXPECT_EQ((std::vector<bool>{ false, true, false }), states);
     EXPECT_EQ(framesBefore, framesWhileSuspended);
-    EXPECT_GT(framesAfter, framesWhileSuspended);
+    EXPECT_EQ(framesWhileSuspended + 1, framesAfter);
 }
 
 TEST(headlessApp, windowTearingIsOffByDefaultAndRoundTrips)

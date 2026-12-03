@@ -15,16 +15,19 @@ namespace bqui
 {
     class AppDeferred;
 
-    /** @brief A window's persistent state, shared by every copy of a Window.
+    /**
+     * @brief A window's persistent state, shared by every copy of a Window.
      *
-     * Holds the window's identity, title, suspended state and close callbacks
-     * — but none of its contents: the widget is supplied to App::addWindow at
-     * mount and lives in the app-owned impl, so a widget may capture the
-     * Window that owns it without a retain cycle. The link back to the app is weak, so close() is a
-     * no-op for a window that was never added or whose app is gone.
+     * Holds the window's identity, title, suspended state and close
+     * callbacks — but none of its contents: the widget is supplied to
+     * App::addWindow at mount and lives in the app-owned impl, so a widget
+     * may capture the Window that owns it without a retain cycle. The link
+     * back to the app is weak, so close() is a no-op for a window that was
+     * never added or whose app is gone.
      *
-     * The mutable parts (the app reference and the close callbacks) are guarded
-     * by a mutex, so a Window is safe to read and to close from any thread.
+     * The app reference and the close callbacks are guarded by a mutex, and
+     * the suspended state is an input whose handle may be set from any
+     * thread, so a Window is safe to read and to close from any thread.
      */
     class WindowData
     {
