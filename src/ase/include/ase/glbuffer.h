@@ -6,6 +6,9 @@
 
 #include "systemgl.h"
 
+#include <btl/uniqueid.h>
+
+#include <optional>
 #include <cstring>
 
 namespace ase
@@ -24,6 +27,10 @@ namespace ase
         void setData(Dispatched, GlFunctions const& gl, void const* data,
                 size_t len, Usage usage);
         GLuint getBuffer() const;
+
+        /** @brief The id of the current GL object, if there is one. */
+        std::optional<btl::UniqueId> getGlObjectId() const;
+
         GLenum getBufferType() const;
 
     private:
@@ -35,6 +42,7 @@ namespace ase
         GlRenderContext& context_;
         GLenum bufferType_;
         GLuint buffer_;
+        std::optional<btl::UniqueId> id_;
     };
 }
 

@@ -366,7 +366,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                     .setData(d, gl, uploadCommand.data, uploadCommand.usage)
                     ;
 
-                boundVbo_ = 0;
+                boundVbo_.reset();
             }
             else if (std::holds_alternative<IndexBuffer>(uploadCommand.target))
             {
@@ -377,7 +377,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                     .setData(d, gl, uploadCommand.data, uploadCommand.usage)
                     ;
 
-                boundIbo_ = 0;
+                boundIbo_.reset();
             }
             else if (std::holds_alternative<UniformBuffer>(uploadCommand.target))
             {
@@ -445,7 +445,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                     );
 
             if (!activeTextures_.empty())
-                activeTextures_[0] = glTexture.getGlObject();
+                activeTextures_[0] = glTexture.getGlObjectId();
 
             continue;
         }
@@ -469,6 +469,8 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
 
         GLuint vbo = 0;
         GLuint ibo = 0;
+        std::optional<btl::UniqueId> vboId;
+        std::optional<btl::UniqueId> iboId;
         size_t count = 0;
         GLenum mode;
 
@@ -479,6 +481,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         }
 
         vbo = vertexBuffer.getBuffer().getBuffer();
+        vboId = vertexBuffer.getBuffer().getGlObjectId();
         mode = primitiveToGl(pipeline.getVertexSpec().getPrimitiveType());
 
         if (command.getIndexBuffer().has_value())
@@ -487,6 +490,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                 ->getImpl<GlIndexBuffer>();
 
             ibo = ib.getBuffer().getBuffer();
+            iboId = ib.getBuffer().getGlObjectId();
             count = ib.getCount();
         }
         else
@@ -525,41 +529,39 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         }
 
         // Set Textures
-        int index = 0;
-        activeTextures_.reserve(textures.size());
-        auto k = activeTextures_.begin();
-        for (auto j = textures.begin(); j != textures.end(); ++j)
+        std::size_t unit = 0;
+        for (auto const& texture : textures)
         {
-            GLuint tex = j->getImpl<GlTexture>().getGlObject();
+            GlTexture const& glTexture = texture.getImpl<GlTexture>();
+            std::optional<btl::UniqueId> const texId =
+                glTexture.getGlObjectId();
 
-            if (k == activeTextures_.end() || *k != tex)
+            if (unit == activeTextures_.size()
+                    || activeTextures_[unit] != texId)
             {
-                if (k != activeTextures_.end() || tex)
+                gl.glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+                glBindTexture(GL_TEXTURE_2D, glTexture.getGlObject());
+
+                if (unit == activeTextures_.size())
                 {
-                    gl.glActiveTexture(GL_TEXTURE0 + index);
-
-                    glBindTexture(GL_TEXTURE_2D, tex);
+                    activeTextures_.push_back(texId);
                 }
-
-                if (k == activeTextures_.end())
-                    activeTextures_.push_back(tex);
                 else
                 {
-                    *k = tex;
-                    ++k;
+                    activeTextures_[unit] = texId;
                 }
             }
 
-            ++index;
+            ++unit;
         }
 
-        if (boundProgram_ != glProgram.getGlObject())
+        if (boundProgram_ != glProgram.getGlObjectId())
         {
             gl.glUseProgram(glProgram.getGlObject());
-            boundProgram_ = glProgram.getGlObject();
+            boundProgram_ = glProgram.getGlObjectId();
         }
 
-        if (boundVbo_ != vbo)
+        if (boundVbo_ != vboId)
         {
             gl.glBindBuffer(GL_ARRAY_BUFFER, vbo);
 
@@ -569,13 +571,13 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                         activeAttribs_);
             }
 
-            boundVbo_ = vbo;
+            boundVbo_ = vboId;
         }
 
-        if (boundIbo_ != ibo)
+        if (boundIbo_ != iboId)
         {
             gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
-            boundIbo_ = ibo;
+            boundIbo_ = iboId;
         }
 
         if (boundUniformSet_ != &uniformSet)

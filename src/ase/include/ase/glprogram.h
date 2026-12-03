@@ -6,6 +6,9 @@
 
 #include "systemgl.h"
 
+#include <btl/uniqueid.h>
+
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -32,6 +35,9 @@ namespace ase
 
         GLuint getGlObject() const;
 
+        /** @brief The id of the current GL object, if there is one. */
+        std::optional<btl::UniqueId> getGlObjectId() const;
+
         virtual int getUniformLocation(std::string const& name) const;
         virtual int getAttribLocation(std::string const& name) const;
 
@@ -43,6 +49,7 @@ namespace ase
         friend class GlRenderContext;
         GlRenderContext& context_;
         GLuint program_;
+        std::optional<btl::UniqueId> id_;
         std::unordered_map<std::string, int> uniformLocations_;
         std::unordered_map<std::string, int> attribLocations_;
     };

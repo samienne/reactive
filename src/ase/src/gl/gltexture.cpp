@@ -17,6 +17,7 @@ GlTexture::GlTexture(GlRenderContext& context, Vector2i size, Format format) :
     context_(context),
     size_(size),
     texture_(0),
+    id_(),
     format_(format)
 {
 }
@@ -27,6 +28,7 @@ void GlTexture::allocate(Dispatched, GlFunctions const& /*gl*/)
         return;
 
     glGenTextures(1, &texture_);
+    id_ = btl::makeUniqueId();
     glBindTexture(GL_TEXTURE_2D, texture_);
     glTexImage2D(GL_TEXTURE_2D, 0, formatToGlInternal(format_),
             static_cast<GLsizei>(size_[0]), static_cast<GLsizei>(size_[1]),
@@ -55,7 +57,10 @@ void GlTexture::setData(Dispatched, GlFunctions const& /*gl*/,
     assert(format_ == format);
 
     if (!texture_)
+    {
         glGenTextures(1, &texture_);
+        id_ = btl::makeUniqueId();
+    }
 
     glBindTexture(GL_TEXTURE_2D, texture_);
     glTexImage2D(GL_TEXTURE_2D, 0, formatToGlInternal(format),
@@ -74,6 +79,11 @@ void GlTexture::setData(Dispatched, GlFunctions const& /*gl*/,
 GLuint GlTexture::getGlObject() const
 {
     return texture_;
+}
+
+std::optional<btl::UniqueId> GlTexture::getGlObjectId() const
+{
+    return id_;
 }
 
 void GlTexture::setSize(Vector2i size)
@@ -102,6 +112,7 @@ void GlTexture::destroy()
     {
         GLuint texture = texture_;
         texture_ = 0;
+        id_.reset();
 
         context_.dispatchBg([texture](Dispatched, GlFunctions const&)
             {

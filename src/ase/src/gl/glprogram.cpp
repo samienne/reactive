@@ -17,7 +17,8 @@ namespace ase
 GlProgram::GlProgram(GlRenderContext& context, GlVertexShader const& vertexShader,
     GlFragmentShader const& fragmentShader) :
     context_(context),
-    program_(0)
+    program_(0),
+    id_()
 {
     try
     {
@@ -27,6 +28,7 @@ GlProgram::GlProgram(GlRenderContext& context, GlVertexShader const& vertexShade
         context_.dispatchBg([&, this](Dispatched, GlFunctions const& gl)
             {
                 program_ = gl.glCreateProgram();
+                id_ = btl::makeUniqueId();
                 gl.glAttachShader(program_, vertexShader.shader_.shader_);
                 gl.glAttachShader(program_, fragmentShader.shader_.shader_);
 
@@ -76,6 +78,11 @@ GLuint GlProgram::getGlObject() const
     return program_;
 }
 
+std::optional<btl::UniqueId> GlProgram::getGlObjectId() const
+{
+    return id_;
+}
+
 int GlProgram::getUniformLocation(std::string const& name) const
 {
     auto i = uniformLocations_.find(name);
@@ -101,6 +108,8 @@ void GlProgram::destroy()
     if (program_)
     {
         GLuint program = program_;
+        program_ = 0;
+        id_.reset();
 
         context_.dispatchBg([program](Dispatched, GlFunctions const& gl)
             {

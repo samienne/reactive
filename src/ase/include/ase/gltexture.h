@@ -8,6 +8,10 @@
 
 #include "systemgl.h"
 
+#include <btl/uniqueid.h>
+
+#include <optional>
+
 namespace ase
 {
     class GlPlatform;
@@ -37,6 +41,9 @@ namespace ase
 
         GLuint getGlObject() const;
 
+        /** @brief The id of the current GL object, if there is one. */
+        std::optional<btl::UniqueId> getGlObjectId() const;
+
         // From TextureImpl
         void setSize(Vector2i size) override;
         void setFormat(Format format) override;
@@ -52,6 +59,7 @@ namespace ase
         GlRenderContext& context_;
         Vector2i size_;
         GLuint texture_;
+        std::optional<btl::UniqueId> id_;
         Format format_;
     };
 }
