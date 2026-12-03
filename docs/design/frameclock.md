@@ -343,14 +343,15 @@ frame on `Expose`, ignores `MapNotify` and does not handle `UnmapNotify` or
 `VisibilityNotify` (`src/ase/src/glx/glxwindow.cpp`). `isVisible` reports only
 the app's own `setVisible`. A window's `lastFrameTime` and `nextFrameTime` are
 positions on the shared timeline that simply stay put while it is not rendered
-(`src/ase/src/genericwindow.cpp`). The timeline already drops a long gap: a
-tick's `dt` is capped at four frame steps or the scheduled wait, and a pause is
-excluded exactly (`src/ase/src/platformbase.cpp`). `bqui::Window` exposes a
-title, `onClose` and `close`, and no state (`src/bqui/include/bqui/window.h`).
+(`src/ase/src/genericwindow.cpp`), so the first frame after a cut gets the
+whole cut as `dt` and is continuous if the window asked for it before the cut
+(`src/ase/src/platformbase.cpp`). `bqui::Window` exposes a title, `onClose`
+and `close`, and no state (`src/bqui/include/bqui/window.h`).
 
 **Decided: the frame says whether it is continuous, and the window reports
-its state.** Dropping the cut from `dt`, as the stall cap does today, was rejected:
-`dt` stays honest and the flag tells a consumer when not to step across it.
+its state.** Dropping the cut from `dt`, as the old stall cap did, was
+rejected: `dt` stays honest and the flag tells a consumer when not to step
+across it.
 
 1. A window that is cut is skipped by the scheduler and by rendering, and does
    not count as wanting frames. So when every window is cut the loop idles.
@@ -409,28 +410,30 @@ time is a change of policy, not of structure.
 ## Implemented today and planned
 
 **Implemented:** on-demand frames (`requestFrame`, the frame callback's delay,
-`observe`, idle sleep); fence backpressure, polled; one frame body and one
-frame timeline across run, pause, step and resume, with stalls past the cap
-dropped; per-window signal contexts. Every window rendered on a tick receives
-the tick's `dt`.
+`observe`, idle sleep); fence backpressure, polled; one frame timeline across
+run, pause, step and resume, with no cap on `dt`; per-window signal contexts.
+Stage 1: a window's `dt` counts from its own last frame (the tick's `dt` for
+a first frame), and the frame carries the continuity flag. A frame is
+continuous when the window's previous callback asked for its next frame
+within one frame step (a delay up to the step, or `requestFrame` during the
+callback), however late it comes: a stall or fence backpressure delays it but
+leaves it continuous, with the delay in `dt`. The `Platform::run` callback's
+frame is never continuous. bqui passes the flag to each signal context's
+`FrameInfo`. Nothing consumes `dt` in the toolkit today (avg reads absolute
+time), so the per-window `dt` is latent.
 
 **Not implemented:** everything that makes a frame's time a present time. The
 cadence is a fixed `RunConfig::frameStep` read once at loop start (60 Hz on GLX
 and dummy, the 16667 us default on WGL); no backend queries a refresh rate.
 `dt` is real elapsed time, not quantised. The only vblank alignment is the
 blocking swap at interval -1 on the GL dispatcher. Minimised windows are
-neither detected nor skipped, the frame has no continuity flag, the stall cap
-is still in place, and `bqui::Window` reports no state. Nothing consumes `dt` in the toolkit today
-(avg reads absolute time), so the per-window `dt` change is latent.
+neither detected nor skipped, and `bqui::Window` reports no state.
 
-**Stages.** Each is separately mergeable. Stages 2-5 are platform-internal;
-stage 1 adds the continuity flag to `Frame` and stage 6 adds the suspended
-signal to `bqui::Window`.
+**Stages.** Each is separately mergeable. Stage 1 (per-window `dt` and
+continuity, above) is done. Stages 2-5 are platform-internal; stage 6 adds the
+suspended signal to `bqui::Window` and clears the continuity flag across a
+cut.
 
-1. **Per-window `dt` and continuity.** A window gets `dt` from its own last
-   frame (the tick's `dt` for a first frame) and the frame carries the
-   continuity flag; the stall cap goes. Unit-testable with the dummy platform and
-   pause/step on every CI leg.
 2. **Per-tick period and grid-aligned frame times.** `RunConfig` and the frozen
    frame step go; the period is queried every tick (WGL from
    `DwmGetCompositionTimingInfo`, GLX from RandR or `glXGetMscRateOML`, dummy

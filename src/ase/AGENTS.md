@@ -4,7 +4,8 @@
 `5a26b28f` (2026-11-22); the fence and backpressure notes against `f1595378`
 (2026-11-22); the GL state cache note against `16185fb9` (2026-11-28); the
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
-pause note against `b2a9a4aa` (2026-11-28).*
+pause note against `b2a9a4aa` (2026-11-28); the per-window `dt`, continuity
+and uncapped `dt` note against `fe8460b5` (2026-12-03).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -80,12 +81,16 @@ are in the top-level `docs/`.
   has no free slot, a `kFenceRecheckInterval` (1 ms) timer recounts such windows
   and wakes the loop when the count drops; it is not armed otherwise. So a frame
   that quiesces gets no trailing tick, and a headless test that ends on one
-  stops the loop from it. A tick's `dt` is its real elapsed time capped at the
-  longer of four frame steps and the wait the loop scheduled for a window's
-  `nextFrameTime`, so a scheduled update arrives on time. The wait counts in
-  full even when a wake ends it early. Time past the cap, such as a stall, is
-  dropped; a stall that follows a wake which cut the wait short, but ends before
-  the wait's original end, is within the cap and counts in full. Manual driving
+  stops the loop from it. A tick's `dt` is its real elapsed time, uncapped: a
+  stall or an idle wait is frame time like any other gap. A window's `Frame`
+  differs from the tick's (`PlatformBase::windowFrame`): its `dt` counts from
+  that window's own last frame, so it includes ticks it sat out, and a first
+  frame gets the tick's `dt`. `Frame::continuous` is true when the window's
+  previous frame callback asked for its next frame within one `frameStep` (a
+  delay up to `frameStep`, or `requestFrame` during the callback), however late
+  the frame comes (a stall, fence backpressure); it is false for a first frame,
+  after a longer delay or a quiesce, and for the `run` callback's tick frame.
+  Steps follow the same rules on the stepped timeline. Manual driving
   is a `Platform::pause()` RAII token (`PauseToken`) whose `step(dt)` produces
   one frame; "paused" suspends auto-cadence frame *production*, not the loop
   (events/IO keep pumping), and dropping the token resumes the cadence. `step`
@@ -94,13 +99,12 @@ are in the top-level `docs/`.
   frame time, call the frame callback, render the dirty windows unless it asked
   to stop) and one frame timeline: a tick and a step both add their `dt` to the
   same frame time, so `Frame::time` never goes backwards across run, pause,
-  step and resume, and each frame's time is the previous one plus its `dt`.
+  step and resume, and each tick's time is the previous tick's plus its `dt`.
   Only the source of `dt` and the cadence differ. The paused interval is never
-  frame time: a resume shifts the tick's wall-clock origin (`lastFrame_`) and
-  any scheduled wait past it, so the unpaused time before the pause still
-  counts and the pause does not. A step replaces that owed time -- it restarts
-  the origin at the step -- so the first tick after a stepped pause counts only
-  from the resume.
+  frame time: a resume shifts the tick's wall-clock origin (`lastFrame_`) past
+  it, so the unpaused time before the pause still counts and the pause does
+  not. A step replaces that owed time -- it restarts the origin at the step --
+  so the first tick after a stepped pause counts only from the resume.
 - **`PlatformImpl` is a pure interface; `PlatformBase` holds the shared guts.**
   Mirroring the `WindowImpl`/`WindowBase` split below: `PlatformImpl`
   (`include/ase/platformimpl.h`) is only the public platform virtuals the
