@@ -4,10 +4,22 @@
 entries against `3ba9415` (2026-09-28); the pixel readback entry against
 `5a26b28f` (2026-11-22); the fence and backpressure entries against
 `f1595378` (2026-11-22); the remote window adapter in the frame loop entry
-against `b35b75f0` (2026-11-29).*
+against `b35b75f0` (2026-11-29); the draw order entry against `3e17b9d3`
+(2026-12-04).*
 
 Why non-obvious choices were made, so they are not re-litigated. Newest first.
 Each entry is intentionally short: the decision and its rationale.
+
+## Opaque draws keep their submission order
+
+The GL queue reorders each run of consecutive draws only as far as it must:
+framebuffers grouped in order of first appearance, opaque before blended, and
+blended back to front by `z`. Opaque draws keep their submission order rather
+than being sorted by pipeline, texture or framebuffer.
+
+**Why:** the earlier sorts compared object addresses, which differ between
+runs, so the same frame drew in a different order each run and depth ties
+resolved differently: the output was nondeterministic.
 
 ## A fence is polled; its futures are fulfilled off the render thread
 

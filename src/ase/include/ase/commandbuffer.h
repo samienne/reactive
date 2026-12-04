@@ -4,8 +4,9 @@
 #include "readback.h"
 #include "asevisibility.h"
 
-#include <vector>
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace ase
 {
@@ -15,6 +16,12 @@ namespace ase
         using Iterator = std::vector<RenderCommand>::iterator;
         using ConstIterator = std::vector<RenderCommand>::const_iterator;
 
+        /**
+         * @brief Draw `instanceCount` instances of a mesh.
+         *
+         * An `instanceCount` of 0 draws nothing. There are no per-instance
+         * vertex attributes: instances differ only through `gl_InstanceID`.
+         */
         void push(
                 Framebuffer framebuffer,
                 Pipeline pipeline,

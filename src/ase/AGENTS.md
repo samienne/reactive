@@ -4,8 +4,8 @@
 `5a26b28f` (2026-11-22); the fence and backpressure notes against `f1595378`
 (2026-11-22); the GL state cache note against `51acd0f9` (2026-12-03); the
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
-pause note against `b2a9a4aa` (2026-11-28); the instance count note against
-`3e17b9d3` (2026-12-04).*
+pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count
+and draw order notes against `3e17b9d3` (2026-12-04).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -266,15 +266,17 @@ are in the top-level `docs/`.
 - **The GL queue sorts each run of consecutive draws** (stable, in
   `GlRenderState::submit`): grouped by framebuffer in order of first
   appearance in the run, opaque before blended, and blended back to front by
-  `z`. Opaque draws keep their submission order: depth ties resolve by draw
-  order, and the old sorts by object address (state, framebuffer) made the
-  output change from run to run. A run of one draw is not sorted.
+  `z`. Opaque draws keep their submission order; depth ties resolve by draw
+  order. Grouping can move a later draw to framebuffer A ahead of earlier
+  draws to B, so a target sampled by another target in the same run sees the
+  run's final content. A run of one draw is not sorted. `DrawSort` computes
+  the order without GL.
 - **Framebuffer objects.** A backend builds its framebuffer objects from an
   `AttachmentFramebuffer` snapshot, cached in `FramebufferObjectCache`; a
   generation change means rebuild, and `sweep` runs on the thread that owns the
   handles. `asAttachments()` is null for a framebuffer not described by
   attachments. `asetest` includes ase's private `src/` headers on purpose, to
-  test the cache.
+  test the cache and `DrawSort`.
 - The root `meson.build` adds MSVC-style flags (`/wd4251`, `/bigobj`, `/UNICODE`)
   for any Windows build; those assume an MSVC-compatible driver, which is why
   clang must be `clang-cl`, not `clang++` (the build notes in the repo-root

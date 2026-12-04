@@ -15,10 +15,12 @@
 #include "glpipeline.h"
 #include "gldispatchedcontext.h"
 #include "glrendercontext.h"
+#include "drawsort.h"
 
 #include "basicfence.h"
 #include "rendercommand.h"
 #include "commandbuffer.h"
+#include "framebufferimpl.h"
 
 #include "debug.h"
 
@@ -29,8 +31,9 @@
 #include <tracy/Tracy.hpp>
 
 #include <algorithm>
+#include <cassert>
+#include <climits>
 #include <exception>
-#include <numeric>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -38,97 +41,8 @@
 namespace ase
 {
 
-struct DrawSort
-{
-    std::vector<Framebuffer const*> targets;
-    std::vector<size_t> groups;
-    std::vector<size_t> order;
-    std::vector<RenderCommand> commands;
-};
-
 namespace
 {
-    bool compareDraws(
-            DrawSort const& sort,
-            CommandBuffer::Iterator begin,
-            size_t i,
-            size_t j)
-    {
-        if (sort.groups[i] != sort.groups[j])
-        {
-            return sort.groups[i] < sort.groups[j];
-        }
-
-        DrawCommand const& d1 = std::get<DrawCommand>(begin[i]);
-        DrawCommand const& d2 = std::get<DrawCommand>(begin[j]);
-        bool const blend1 =
-            d1.getPipeline().getImpl<GlPipeline>().isBlendEnabled();
-        bool const blend2 =
-            d2.getPipeline().getImpl<GlPipeline>().isBlendEnabled();
-
-        if (blend1 != blend2)
-            return blend2;
-
-        // Opaque draws keep their order: depth ties resolve by draw order,
-        // and an order by object address would change between runs.
-        if (!blend1)
-            return false;
-
-        // Back to front: under GL_LESS a larger z is farther.
-        return d1.getZ() > d2.getZ();
-    }
-
-    // MSVC's stable_sort rejects the over-aligned commands in its buffer,
-    // so this sorts indices and then moves the commands into place.
-    void sortDraws(
-            DrawSort& sort,
-            CommandBuffer::Iterator begin,
-            CommandBuffer::Iterator end)
-    {
-        auto const count = static_cast<size_t>(end - begin);
-        if (count < 2)
-            return;
-
-        sort.targets.clear();
-        sort.groups.resize(count);
-        for (size_t i = 0; i < count; ++i)
-        {
-            Framebuffer const& target =
-                std::get<DrawCommand>(begin[i]).getFramebuffer();
-            auto const found = std::find_if(
-                    sort.targets.begin(),
-                    sort.targets.end(),
-                    [&target](Framebuffer const* seen)
-                    {
-                        return *seen == target;
-                    });
-            sort.groups[i] = static_cast<size_t>(found - sort.targets.begin());
-            if (found == sort.targets.end())
-            {
-                sort.targets.push_back(&target);
-            }
-        }
-
-        sort.order.resize(count);
-        std::iota(sort.order.begin(), sort.order.end(), size_t(0));
-        std::stable_sort(
-                sort.order.begin(),
-                sort.order.end(),
-                [&sort, begin](size_t i, size_t j)
-                {
-                    return compareDraws(sort, begin, i, j);
-                });
-
-        sort.commands.clear();
-        for (size_t i : sort.order)
-        {
-            sort.commands.push_back(std::move(begin[i]));
-        }
-        std::move(sort.commands.begin(), sort.commands.end(), begin);
-        sort.commands.clear();
-        sort.targets.clear();
-    }
-
     std::optional<ReadbackImage> readPixels(Vector2i size)
     {
         if (size[0] < 0 || size[1] < 0)
@@ -171,8 +85,7 @@ namespace
 
 GlRenderState::GlRenderState(GlDispatchedContext& dispatcher) :
     dispatcher_(dispatcher),
-    drain_(std::make_shared<FenceDrain>()),
-    drawSort_(std::make_unique<DrawSort>())
+    drain_(std::make_shared<FenceDrain>())
 {
     dispatcher_.dispatch([](Dispatched, GlFunctions const&)
     {
@@ -241,13 +154,44 @@ void GlRenderState::submit(CommandBuffer&& commands)
                 while (e != commands.end() && std::holds_alternative<DrawCommand>(*e))
                     ++e;
 
-                sortDraws(*drawSort_, b, e);
+                sortDraws(b, e);
                 b = e;
             }
         }
 
         dispatchedRenderQueue(d, gl, std::move(commands));
     });
+}
+
+void GlRenderState::sortDraws(
+        CommandBuffer::Iterator begin,
+        CommandBuffer::Iterator end)
+{
+    if (end - begin < 2)
+    {
+        return;
+    }
+
+    drawKeys_.clear();
+    for (auto i = begin; i != end; ++i)
+    {
+        DrawCommand const& draw = std::get<DrawCommand>(*i);
+        drawKeys_.push_back(DrawKey{
+                &draw.getFramebuffer().getImpl<FramebufferImpl>(),
+                draw.getPipeline().getImpl<GlPipeline>().isBlendEnabled(),
+                draw.getZ()
+                });
+    }
+
+    // MSVC's stable_sort rejects the over-aligned commands in its buffer,
+    // so this sorts indices and then moves the commands into place.
+    sortedDraws_.clear();
+    for (size_t i : drawSort_.sort(drawKeys_))
+    {
+        sortedDraws_.push_back(std::move(begin[i]));
+    }
+    std::move(sortedDraws_.begin(), sortedDraws_.end(), begin);
+    sortedDraws_.clear();
 }
 
 void GlRenderState::clear(Dispatched, GLbitfield mask)
@@ -598,6 +542,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         }
 
         uint32_t const instances = command.getInstanceCount();
+        assert(instances <= INT_MAX);
         if (ibo && instances == 1)
         {
             ZoneScopedN("glDrawElement");
