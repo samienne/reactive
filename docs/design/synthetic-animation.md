@@ -1,0 +1,310 @@
+# Synthetic character animation (exploration)
+
+Status: exploration. The planar biped of the first experiment is built
+(`src/synthanim`, the `synthanimsearch` tool and the `animview` viewer);
+everything past it is undecided and its names are invented. It uses the
+3D renderer sketched in `reactive-3d.md`.
+
+## Goal
+
+Generate character animation from physics instead of from an animator or
+motion capture. A skeleton with physical attributes is given goals; a
+search finds joint controls that reach the goals in a physics simulation;
+the result is stored as a normal animation clip. A large set of such
+results is then used to train a network that animates characters directly.
+
+Wanted properties:
+
+- Any mesh can sit on the skeleton. Humans first, other creatures later.
+- Constraints such as a hurt leg or a heavy item in a hand change the
+  motion without hand-made variants.
+- The search is visible while it runs: the best result so far, not the
+  work in progress.
+
+## The character model
+
+- Each bone has a mass, a centre of gravity and an inertia.
+- Each joint has a rest position and range limits.
+- Each joint has a strength: the largest torque it can produce.
+
+Without control this is a ragdoll.
+
+## Control: joint targets, not raw forces
+
+Raw torque per joint per frame is a poor search space. 30 joints at 60 Hz
+for 2 s is about 10000 unknowns, and small changes topple the character.
+
+Proposed instead:
+
+- Each joint is a spring-damper pulling towards a target angle, limited by
+  the joint strength.
+- The rest position is the default target.
+- The search looks for target angles at a coarse rate, for example a
+  spline with a knot every 0.1 to 0.2 s.
+
+Constraints then need no special handling:
+
+| Constraint        | Encoding                                           |
+|-------------------|----------------------------------------------------|
+| Hurt leg          | lower strength, cost on load through the joint     |
+| Heavy item        | mass on the hand bone                              |
+| Stiff joint       | narrower range, higher damping                     |
+| Tired character   | lower strength everywhere, higher effort weight    |
+
+## Goals and the evaluation function
+
+A goal is a term in the evaluation function: a foot at a place at a time,
+a hand touching an object, the centre of mass at a position.
+
+Reaching the goal is the easy part. Without further terms the search
+reaches it by hopping, vibrating or sliding on a knee. Terms that usually
+matter:
+
+- effort: torque squared
+- smoothness of the targets
+- staying upright, head steady
+- contact slip
+- distance from the rest position
+
+Most of the iteration is expected to go here, not into the solver.
+
+## The search
+
+Contact makes the evaluation function non-smooth: a foot touches or it
+does not. Plain gradient descent gets no useful gradient across that edge.
+
+Proposed:
+
+- Sampling: run many perturbed rollouts, keep and average the best
+  (CMA-ES, MPPI, predictive sampling). No gradients, trivially parallel.
+- Short horizon, sliding window: optimise the next 0.5 to 1 s, commit the
+  first part, slide forward. A whole 5 s motion at once rarely converges.
+- The proposal, meaning the centre the samples are drawn around, is a
+  pluggable input. First version: rest position plus noise.
+
+Gradient methods need softened contact. Left for later.
+
+## Networks
+
+### The final animator: what it outputs
+
+| Output                     | Good                    | Bad                   |
+|----------------------------|-------------------------|-----------------------|
+| Joint angles (kinematic)   | cheap, stable           | not physical at run   |
+|                            |                         | time, drift, sliding  |
+| Joint targets, physics     | stays physical, reacts  | harder to train       |
+| still runs (policy)        | to pushes and terrain   |                       |
+
+A policy trained only on perfect trajectories falls at the first error it
+has not seen. The usual remedy: let the network drive, have the search
+label the states it drifts into, retrain. The search must therefore be
+callable from any state, which the sliding window gives.
+
+### Networks that help the search
+
+Three roles, in the order they would be added:
+
+1. Proposal. The network guesses the targets and the search samples around
+   the guess. A bad guess costs only time, since physics and the evaluation
+   function still decide. This is the same network as the final policy, so
+   search and network improve each other in a loop.
+2. Value estimate. The network predicts how well things go from a state.
+   Lets a short window see past its horizon. A wrong estimate steers the
+   search silently, so it needs checking against full rollouts.
+3. Naturalness prior. The network scores how human a motion looks and the
+   score is a term in the evaluation function. Trained only on own output
+   it learns the look the search already produces, not what is human.
+   Naturalness has to come from outside the loop: from the physical terms,
+   or from a small set of motion capture clips.
+
+Risks of the loop:
+
+- Narrowing. Guided search explores only near what the network believes.
+  Keep a share of the samples unguided, for example 10 to 20 percent.
+- Entrenched errors. A physics bug or a loophole in the evaluation
+  function gets baked into the network and into all later data. Keep the
+  ability to regenerate data with the network turned off.
+
+### Data
+
+Log every finished rollout, not only the winners: state, goal,
+attributes, targets, cost. Failed rollouts are what the value estimate
+learns from.
+
+## Fit with the 3D system
+
+- The physics step is a pure function, `stepBody(state, controls, dt)`.
+  The single-writer rule of the update nodes already requires that form.
+  The same function runs in a live update node and in the rollouts on
+  worker threads.
+- The search runs outside the signal graph and publishes its best
+  trajectory as a source with a version. The renderer reads it at a time
+  like any clip. A sensor fires when the best improves, so the UI shows
+  cost and iteration count without per-frame traffic.
+- A finished trajectory is joint angles over time: an ordinary clip,
+  sampled by the same pose rule as a hand-made one.
+- Goals, constraints and the weights of the evaluation function are
+  signals. Changing one restarts or redirects the search while it runs.
+- The top few hundred candidate rollouts can be drawn as faint skeletons
+  with a batch. That shows where the search spends its effort.
+
+## Planar biped: design choices
+
+The first experiment has a design note of its own, kept outside the
+repository for now. Its choices:
+
+- Bodies: torso, two thighs, two shins, two feet. Nine degrees of freedom:
+  position and pitch of the root plus six joints.
+- Dynamics: the 9x9 mass matrix is built from per-body Jacobians and
+  solved directly. At this size it is the easiest code to verify, and the
+  implicit terms need the matrix anyway. Double precision, no allocation.
+- Integrator: semi-implicit Euler, 1 ms step. Every stiff force is folded
+  into the solve implicitly: joint springs, damping, joint limits, contact
+  and friction.
+- Strength limit: a joint whose spring torque exceeds its strength is
+  switched to a constant torque and the system is solved again. At most
+  four solves per step.
+- Contact: heel and toe points per foot, a spring-damper for the normal
+  force, smoothed Coulomb friction. The ground is a function of position,
+  so boxes and stairs can be added.
+- Search defaults: 64 samples (`synthanimsearch` uses 128), 16 rounds
+  per window, a knot every 0.1 s, a 0.8 s horizon, one knot committed per
+  window. Each round mixes noise scales 1, 0.3 and 0.1 over the samples.
+  The seed of a sample is derived from its indices, so the result does not
+  depend on the thread count.
+- Tests before any search: pendulum period, energy without control or
+  contact, free fall, bitwise determinism, a held standing pose, resting
+  contact.
+
+Unsure:
+
+- Body proportions, mass fractions, joint limits and strengths follow the
+  Winter and Dempster tables from memory. To be checked against the
+  source.
+- The biped may not stand on rest targets alone.
+- The friction model lets feet creep slightly.
+- Test tolerances and cost weights are starting guesses.
+- The state is not laid out for batching and the strength loop branches
+  on data. Fine on the CPU, to be revisited for SIMD or a GPU.
+
+## Planar biped: tasks and cost as built
+
+Tasks in `synthanimsearch`:
+
+- `stand`: hold the standing height for 2 s.
+- `step`: one foot's heel reaches a point 0.35 m ahead from 1.4 s on.
+  With the closing step (the default) the run is 3.2 s: the other foot
+  swings from 1.7 s and its heel reaches the same point, flat, from
+  2.3 s on. `--no-close` leaves it out (2.4 s); `--duration` overrides
+  either length.
+
+A goal names a step foot and, for the closing step, a close foot, its
+target x, and the start and goal times of its swing. The swing foot is the
+step foot until the close start, the close foot until the close goal
+time, then none; the stance terms (flat on the ground, no motion) cover
+every other foot. The swing hand-overs are hard switches, without a ramp.
+
+Terms beyond the list above: foot goal and close goal (heel distance from
+the target plus heel and toe height), stance flatness and motion, torque
+rate, fall. The settle term ends the closing step at rest. Its weight
+ramps from 0 at the close goal time to full over 0.6 s. It charges the
+centre of mass's horizontal distance outside the middle fifth of the
+support span, its horizontal velocity times 0.3 s and the root pitch
+times 0.5 m, all squared. `step` weights it 300. Without it the step
+could end still drifting; a centred target, or the full weight at once,
+held the body back and pulled the closing foot short.
+
+`--weight TERM=V` sets any weight. `--seeds N` runs N consecutive seeds
+and keeps the one with the lowest committed cost: each window's committed
+part rolled out again on its own and summed, with a fall charged to the
+end of the duration. It compares runs of one task and duration.
+
+Every rollout goes to a binary log (`--log`), version 4: model, goal with
+all cost weights, and per-rollout records flagged fell, improved and
+final. With several seeds only the best seed's log is kept. `--out`
+writes the committed motion as a trajectory file.
+
+`animview` plays a trajectory in an `r3` view with debug marks (sole
+contacts, centre of mass), a flat shadow and a following camera. Given a
+log, it re-simulates a spread of one window's rollouts, from best to
+worst, and draws them as faint ghosts. It also renders headless shots.
+
+## CPU and GPU
+
+Decision: CPU first.
+
+The search is thousands of independent rollouts of one small system,
+which is the workload GPU simulators are built for. The GPU wins only
+with large batches, and it has costs here:
+
+- `ase` is OpenGL 3.3 and has no compute shaders. The routes are Vulkan
+  compute, or CUDA or OpenCL apart from the renderer.
+- Single precision; stiff joints and contact need checking.
+- Results are not bit-identical to the CPU. Acceptable, since clips store
+  states.
+- Physics bugs are much slower to find.
+
+Estimates, not measurements:
+
+| Case                              | Estimate                          |
+|-----------------------------------|-----------------------------------|
+| Planar biped, one step            | about 1 microsecond               |
+| 3D humanoid (35 dof), one step    | 20 to 50 microseconds             |
+| 3D, 16 cores                      | 500 to 1500 simulated s per s     |
+| 3D, one 5 s clip                  | a few minutes                     |
+| 3D, 10 hours of motion            | about 3 weeks on one desktop      |
+
+So one clip at a time works on the CPU in 3D as well. Generating the data
+set for the network is where it stops being practical.
+
+Expected order of speed-ups:
+
+1. Threads.
+2. SIMD batches on the CPU: several times, and the same data layout a GPU
+   needs.
+3. The proposal network: 10 to 100 times fewer samples.
+4. A GPU port, 5 to 30 times over a 16-core machine, only if data set
+   generation still takes weeks.
+
+The choice waits for measured step times from the 3D solver.
+
+## What is new and what is not
+
+Not new: trajectory optimisation for characters, sampling-based control,
+distilling a search into a network. No novelty is expected in the solver.
+
+Possibly new: the tooling. A live, inspectable search inside a reactive
+UI, with goals and weights editable while it runs. Research setups are
+mostly batch scripts.
+
+## Where it may fail
+
+- Own physics not fast or stable enough with stiff joints.
+- The evaluation function never yields natural motion without capture
+  data.
+- Compute: published work ranges from hours to weeks for the network
+  stage.
+- The policy network does not generalise across goals and attributes.
+- 3D balance is much harder than the planar case.
+
+## Not verified
+
+Everything about cost and data volume is from memory of published work,
+not measured. Only the planar solver and its sample counts have been
+tried; no network has. The step costs and speed-up factors under "CPU
+and GPU" are estimates.
+
+## Possible first experiments
+
+Experiment 1 is built, and 2 in part: `animview` plays the best result
+and its candidates offline rather than live.
+
+1. Planar biped, about seven bones, own rigid body solver, viewed from
+   the side. Goal: stand up and take one step. Rest position plus noise
+   as the proposal.
+2. Live view: best so far as a source, candidates as a batch, weights as
+   signals.
+3. Constraints: hurt leg and heavy item on the planar biped.
+4. Proposal network trained on the logged rollouts; measure samples
+   needed with and without it.
+5. Move to 3D.
