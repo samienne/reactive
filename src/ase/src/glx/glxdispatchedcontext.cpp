@@ -104,6 +104,10 @@ namespace
             glXGetProcAddressARB((GLubyte const*)"glDeleteVertexArrays");
         gl.glBindBufferRange = (PFNGLBINDBUFFERRANGEPROC)
             glXGetProcAddressARB((GLubyte const*)"glBindBufferRange");
+        gl.glDrawArraysInstanced = (PFNGLDRAWARRAYSINSTANCEDPROC)
+            glXGetProcAddressARB((GLubyte const*)"glDrawArraysInstanced");
+        gl.glDrawElementsInstanced = (PFNGLDRAWELEMENTSINSTANCEDPROC)
+            glXGetProcAddressARB((GLubyte const*)"glDrawElementsInstanced");
         gl.glGetUniformBlockIndex = (PFNGLGETUNIFORMBLOCKINDEXPROC)
             glXGetProcAddressARB((GLubyte const*)"glGetUniformBlockIndex");
         gl.glActiveTexture = (PFNGLACTIVETEXTUREPROC)

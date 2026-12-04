@@ -1,0 +1,79 @@
+#include <ase/commandbuffer.h>
+#include <ase/dummyplatform.h>
+#include <ase/fragmentshader.h>
+#include <ase/platform.h>
+#include <ase/rendercommand.h>
+#include <ase/rendercontext.h>
+#include <ase/renderqueue.h>
+#include <ase/vertexshader.h>
+#include <ase/vertexspec.h>
+
+#include <btl/runloop.h>
+
+#include <gtest/gtest.h>
+
+#include <optional>
+#include <variant>
+#include <vector>
+
+using namespace ase;
+
+namespace
+{
+    void pushDraw(
+            RenderContext& context,
+            CommandBuffer& buffer,
+            std::optional<uint32_t> instanceCount)
+    {
+        Program program = context.makeProgram(
+                context.makeVertexShader(""),
+                context.makeFragmentShader(""));
+        Pipeline pipeline = context.makePipeline(program, VertexSpec());
+
+        if (instanceCount)
+        {
+            buffer.push(
+                    context.makeFramebuffer(),
+                    pipeline,
+                    context.makeUniformSet(),
+                    context.makeVertexBuffer(),
+                    std::nullopt,
+                    {},
+                    0.0f,
+                    *instanceCount);
+        }
+        else
+        {
+            buffer.push(
+                    context.makeFramebuffer(),
+                    pipeline,
+                    context.makeUniformSet(),
+                    context.makeVertexBuffer(),
+                    std::nullopt,
+                    {},
+                    0.0f);
+        }
+    }
+} // namespace
+
+TEST(CommandBuffer, drawInstanceCount)
+{
+    btl::RunLoop loop;
+    auto platform = makeDummyPlatform(loop);
+    auto context = platform.makeRenderContext();
+
+    CommandBuffer buffer;
+    pushDraw(context, buffer, std::nullopt);
+    pushDraw(context, buffer, 96u);
+    pushDraw(context, buffer, 0u);
+
+    std::vector<uint32_t> counts;
+    for (auto const& command : buffer)
+    {
+        counts.push_back(std::get<DrawCommand>(command).getInstanceCount());
+    }
+
+    EXPECT_EQ((std::vector<uint32_t>{ 1, 96, 0 }), counts);
+
+    context.getMainRenderQueue().submit(std::move(buffer));
+}

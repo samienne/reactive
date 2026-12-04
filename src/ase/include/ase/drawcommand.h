@@ -14,6 +14,7 @@
 #include <vector>
 #include <memory>
 #include <optional>
+#include <cstdint>
 
 namespace ase
 {
@@ -26,7 +27,8 @@ namespace ase
                 VertexBuffer vertexBuffer,
                 std::optional<IndexBuffer> indexBuffer,
                 UniformSet uniforms,
-                float z);
+                float z,
+                uint32_t instanceCount);
 
         DrawCommandDeferred(DrawCommandDeferred const&) = default;
         DrawCommandDeferred(DrawCommandDeferred&&) noexcept = default;
@@ -49,6 +51,8 @@ namespace ase
         UniformSet uniforms_;
 
         float z_;
+
+        uint32_t instanceCount_;
     };
 
     class ASE_EXPORT DrawCommand
@@ -61,7 +65,8 @@ namespace ase
                 VertexBuffer vertexBuffer,
                 std::optional<IndexBuffer> indexBuffer,
                 std::vector<Texture> textures,
-                float z);
+                float z,
+                uint32_t instanceCount = 1);
 
         DrawCommand(DrawCommand const&) = default;
         DrawCommand(DrawCommand&&) = default;
@@ -103,6 +108,11 @@ namespace ase
         inline float getZ() const
         {
             return d()->z_;
+        }
+
+        inline uint32_t getInstanceCount() const
+        {
+            return d()->instanceCount_;
         }
 
     private:
