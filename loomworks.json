@@ -11,9 +11,25 @@
           "working_dir": ".",
           "target": "bquiheadlesstest"
         },
+        "r3": {
+          "working_dir": ".",
+          "target": "r3app"
+        },
+        "r3shot": {
+          "working_dir": ".",
+          "target": "r3shot"
+        },
         "renderview": {
           "working_dir": ".",
           "target": "renderviewapp"
+        },
+        "synthanimsearch": {
+          "working_dir": ".",
+          "target": "synthanimsearch"
+        },
+        "animview": {
+          "working_dir": ".",
+          "target": "animview"
         }
       },
       "meson": {
