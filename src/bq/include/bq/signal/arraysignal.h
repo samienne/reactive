@@ -333,7 +333,7 @@ namespace bq::signal
         template <typename T>
         AnySignal<ArrayElements<T>> constantElement(T value)
         {
-            return constant(ArrayElements<T> {
+            return signal::constant(ArrayElements<T> {
                     { makeArrayId(), std::move(value) } });
         }
 
@@ -582,7 +582,7 @@ namespace bq::signal
 
         /** @brief Constructs the empty list. */
         ArraySignal() :
-            ArraySignal(ElementsSignal(constant(Elements())))
+            ArraySignal(ElementsSignal(signal::constant(Elements())))
         {
         }
 
@@ -686,7 +686,7 @@ namespace bq::signal
             for (auto&& item : items)
                 elements.push_back({ detail::makeArrayId(), std::move(item) });
 
-            return constant(std::move(elements));
+            return signal::constant(std::move(elements));
         }
 
         static ElementsSignal concatElements(
@@ -802,7 +802,7 @@ namespace bq::signal
                  >>
     auto forEach(std::vector<T> source, TKeyFunc keyFn, TDelegate delegate)
     {
-        return forEach(constant(std::move(source)), std::move(keyFn),
+        return forEach(signal::constant(std::move(source)), std::move(keyFn),
                 std::move(delegate));
     }
 
