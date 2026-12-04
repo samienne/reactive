@@ -86,7 +86,7 @@ namespace ase
 
         bool enableDepthWrite_ = true;
         bool blendEnabled_ = false;
-        CullMode cullMode_ = CullMode::None;
+        CullMode cullMode_ = CullMode::Off;
     };
 } // namespace ase
 

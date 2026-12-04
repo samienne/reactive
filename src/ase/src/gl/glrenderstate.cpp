@@ -446,7 +446,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         if (cullMode_ != pipeline.getCullMode())
         {
             cullMode_ = pipeline.getCullMode();
-            if (cullMode_ == CullMode::None)
+            if (cullMode_ == CullMode::Off)
             {
                 glDisable(GL_CULL_FACE);
             }

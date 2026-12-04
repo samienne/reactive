@@ -9,7 +9,7 @@ namespace ase
      */
     enum class CullMode
     {
-        None,
+        Off,
         Back,
         Front
     };

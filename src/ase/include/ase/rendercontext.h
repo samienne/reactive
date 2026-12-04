@@ -82,13 +82,13 @@ namespace ase
         Pipeline makePipeline(
                 Program program,
                 VertexSpec vertexSpec,
-                CullMode cullMode = CullMode::None);
+                CullMode cullMode = CullMode::Off);
         Pipeline makePipelineWithBlend(
                 Program program,
                 VertexSpec vertexSpec,
                 BlendMode srcFactor,
                 BlendMode dstFactor,
-                CullMode cullMode = CullMode::None);
+                CullMode cullMode = CullMode::Off);
 
         UniformSet makeUniformSet();
 
