@@ -55,6 +55,8 @@ namespace ase
         PFNGLBINDVERTEXARRAYPROC glBindVertexArray = nullptr;
         PFNGLDELETEVERTEXARRAYSPROC glDeleteVertexArrays = nullptr;
         PFNGLBINDBUFFERRANGEPROC glBindBufferRange = nullptr;
+        PFNGLDRAWARRAYSINSTANCEDPROC glDrawArraysInstanced = nullptr;
+        PFNGLDRAWELEMENTSINSTANCEDPROC glDrawElementsInstanced = nullptr;
         PFNGLGETUNIFORMBLOCKINDEXPROC glGetUniformBlockIndex = nullptr;
         PFNGLACTIVETEXTUREPROC glActiveTexture = nullptr;
         PFNGLRENDERBUFFERSTORAGEPROC glRenderbufferStorage = nullptr;

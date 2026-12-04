@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cullmode.h"
 #include "fence.h"
 #include "vector.h"
 
@@ -24,6 +25,7 @@ namespace ase
     class GlBaseFramebuffer;
     class GlUniformSet;
     class FenceDrain;
+    struct DrawSort;
     struct GlFunctions;
     struct Dispatched;
 
@@ -73,8 +75,12 @@ namespace ase
         GlUniformSet const* boundUniformSet_ = nullptr;
         std::vector<GLint> activeAttribs_;
         std::vector<std::optional<btl::UniqueId>> activeTextures_;
+        // Kept to reuse its buffers.
+        std::unique_ptr<DrawSort> drawSort_;
+
         bool enableDepthWrite_ = true;
         bool blendEnabled_ = false;
+        CullMode cullMode_ = CullMode::None;
     };
 } // namespace ase
 

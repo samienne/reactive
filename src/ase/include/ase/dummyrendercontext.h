@@ -44,13 +44,15 @@ namespace ase
 
         std::shared_ptr<PipelineImpl> makePipeline(
                 Program program,
-                VertexSpec spec) override;
+                VertexSpec spec,
+                CullMode cullMode) override;
 
         std::shared_ptr<PipelineImpl> makePipelineWithBlend(
                 Program program,
                 VertexSpec spec,
                 BlendMode srcFactor,
-                BlendMode dstFactor) override;
+                BlendMode dstFactor,
+                CullMode cullMode) override;
 
         std::shared_ptr<UniformSetImpl> makeUniformSetImpl() override;
 

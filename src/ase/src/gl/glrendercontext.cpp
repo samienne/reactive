@@ -192,19 +192,28 @@ std::shared_ptr<FramebufferImpl> GlRenderContext::makeFramebufferImpl()
 
 std::shared_ptr<PipelineImpl> GlRenderContext::makePipeline(
         Program program,
-        VertexSpec spec)
+        VertexSpec spec,
+        CullMode cullMode)
 {
-    return objectManager_.makePipeline(std::move(program), std::move(spec));
+    return objectManager_.makePipeline(
+            std::move(program),
+            std::move(spec),
+            cullMode);
 }
 
 std::shared_ptr<PipelineImpl> GlRenderContext::makePipelineWithBlend(
         Program program,
         VertexSpec spec,
         BlendMode srcFactor,
-        BlendMode dstFactor)
+        BlendMode dstFactor,
+        CullMode cullMode)
 {
-    return objectManager_.makePipelineWithBlend(std::move(program),
-            std::move(spec), srcFactor, dstFactor);
+    return objectManager_.makePipelineWithBlend(
+            std::move(program),
+            std::move(spec),
+            srcFactor,
+            dstFactor,
+            cullMode);
 }
 
 std::shared_ptr<UniformSetImpl> GlRenderContext::makeUniformSetImpl()

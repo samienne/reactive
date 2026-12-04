@@ -22,7 +22,8 @@ namespace ase
                 VertexBuffer vertexBuffer,
                 std::optional<IndexBuffer> indexBuffer,
                 std::vector<Texture> textures,
-                float z);
+                float z,
+                uint32_t instanceCount = 1);
 
         void pushClear(Framebuffer target,
                 float r = 0.0f,
