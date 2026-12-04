@@ -16,7 +16,8 @@ void CommandBuffer::push(
         VertexBuffer vertexBuffer,
         std::optional<IndexBuffer> indexBuffer,
         std::vector<Texture> textures,
-        float z)
+        float z,
+        uint32_t instanceCount)
 {
     commands_.push_back(DrawCommand(
                 std::move(framebuffer),
@@ -25,7 +26,8 @@ void CommandBuffer::push(
                 std::move(vertexBuffer),
                 std::move(indexBuffer),
                 std::move(textures),
-                z
+                z,
+                instanceCount
                 ));
 }
 

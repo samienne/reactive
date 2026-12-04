@@ -1,7 +1,8 @@
 #include "glplatform.h"
 
-#include <ase/pipelineimpl.h>
+#include <ase/cullmode.h>
 #include <ase/dispatcher.h>
+#include <ase/pipelineimpl.h>
 
 #include <btl/visibility.h>
 
@@ -18,14 +19,16 @@ namespace ase
         GlPipeline(
                 GlRenderContext& context,
                 Program program,
-                VertexSpec vertexSpec);
+                VertexSpec vertexSpec,
+                CullMode cullMode);
 
         GlPipeline(
                 GlRenderContext& context,
                 Program program,
                 VertexSpec vertexSpec,
                 BlendMode srcFactor,
-                BlendMode dstFactor);
+                BlendMode dstFactor,
+                CullMode cullMode);
 
         GlPipeline(GlPipeline const& rhs) = default;
         GlPipeline(GlPipeline&& rhs) noexcept = default;
@@ -42,6 +45,7 @@ namespace ase
         bool isBlendEnabled() const;
         BlendMode getSrcFactor() const;
         BlendMode getDstFactor() const;
+        CullMode getCullMode() const;
 
     private:
         Program program_;
@@ -49,6 +53,7 @@ namespace ase
         BlendMode srcFactor_;
         BlendMode dstFactor_;
         bool blendEnabled_;
+        CullMode cullMode_;
     };
 } // namespace ase
 

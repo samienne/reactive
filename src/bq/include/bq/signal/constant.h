@@ -65,7 +65,7 @@ namespace bq::signal
     template <typename T>
     auto constant(std::initializer_list<T> v)
     {
-        return constant(std::vector<std::decay_t<T>>(v));
+        return signal::constant(std::vector<std::decay_t<T>>(v));
     }
 
     template <typename... Ts>

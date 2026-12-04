@@ -149,6 +149,7 @@ libasedep = declare_dependency(
   )
 
 asetest = executable('asetest',
+  'test/commandbuffertest.cpp',
   'test/dispatchertest.cpp',
   'test/fencetest.cpp',
   'test/framebufferobjectcachetest.cpp',
