@@ -21,7 +21,8 @@ glsrcs = [
   'src/gl/gldispatchedcontext.cpp',
   'src/gl/gluniformset.cpp',
   'src/gl/glrenderbuffer.cpp',
-  'src/gl/glrenderqueue.cpp'
+  'src/gl/glrenderqueue.cpp',
+  'src/gl/drawsort.cpp'
   ]
 
 dummysrcs = [
@@ -149,10 +150,13 @@ libasedep = declare_dependency(
   )
 
 asetest = executable('asetest',
+  'test/commandbuffertest.cpp',
   'test/dispatchertest.cpp',
+  'test/drawsorttest.cpp',
   'test/fencetest.cpp',
   'test/framebufferobjectcachetest.cpp',
   'test/framebuffertest.cpp',
+  'src/gl/drawsort.cpp',
   dependencies: [gtestdep, libasedep],
   include_directories: include_directories('src'),
   )

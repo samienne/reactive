@@ -1,6 +1,7 @@
 #pragma once
 
 #include "blendmode.h"
+#include "cullmode.h"
 #include "usage.h"
 #include "vector.h"
 #include "format.h"
@@ -61,13 +62,15 @@ namespace ase
 
         std::shared_ptr<GlPipeline> makePipeline(
                 Program program,
-                VertexSpec spec);
+                VertexSpec spec,
+                CullMode cullMode);
 
         std::shared_ptr<GlPipeline> makePipelineWithBlend(
                 Program program,
                 VertexSpec spec,
                 BlendMode srcFactor,
-                BlendMode dstFactor);
+                BlendMode dstFactor,
+                CullMode cullMode);
 
         std::shared_ptr<GlUniformSet> makeUniformSet();
 
