@@ -4,6 +4,7 @@
 #include "format.h"
 #include "vector.h"
 #include "blendmode.h"
+#include "cullmode.h"
 
 #include "asevisibility.h"
 
@@ -78,9 +79,16 @@ namespace ase
         Texture makeTexture(Vector2i size, Format format);
         Renderbuffer makeRenderbuffer(Vector2i size, Format format);
         Framebuffer makeFramebuffer();
-        Pipeline makePipeline(Program program, VertexSpec vertexSpec);
-        Pipeline makePipelineWithBlend(Program program, VertexSpec vertexSpec,
-                BlendMode srcFactor, BlendMode dstFactor);
+        Pipeline makePipeline(
+                Program program,
+                VertexSpec vertexSpec,
+                CullMode cullMode = CullMode::None);
+        Pipeline makePipelineWithBlend(
+                Program program,
+                VertexSpec vertexSpec,
+                BlendMode srcFactor,
+                BlendMode dstFactor,
+                CullMode cullMode = CullMode::None);
 
         UniformSet makeUniformSet();
 
