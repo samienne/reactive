@@ -1,8 +1,5 @@
 #pragma once
 
-#include "drawsort.h"
-
-#include "commandbuffer.h"
 #include "cullmode.h"
 #include "fence.h"
 #include "vector.h"
@@ -20,6 +17,7 @@
 namespace ase
 {
     class GlRenderContext;
+    class CommandBuffer;
     class VertexSpec;
     class UniformBuffer;
     class FramebufferImpl;
@@ -27,6 +25,7 @@ namespace ase
     class GlBaseFramebuffer;
     class GlUniformSet;
     class FenceDrain;
+    struct DrawScratch;
     struct GlFunctions;
     struct Dispatched;
 
@@ -42,10 +41,6 @@ namespace ase
         void invalidateTextures(Dispatched);
 
     private:
-        void sortDraws(
-                CommandBuffer::Iterator begin,
-                CommandBuffer::Iterator end);
-
         // These functions need to be called in dispatched context.
         void pushSpec(Dispatched, GlFunctions const& gl, VertexSpec const& spec,
                 std::vector<int>& activeAttribs);
@@ -80,9 +75,7 @@ namespace ase
         GlUniformSet const* boundUniformSet_ = nullptr;
         std::vector<GLint> activeAttribs_;
         std::vector<std::optional<btl::UniqueId>> activeTextures_;
-        DrawSort drawSort_;
-        std::vector<DrawKey> drawKeys_;
-        std::vector<RenderCommand> sortedDraws_;
+        std::unique_ptr<DrawScratch> drawScratch_;
 
         bool enableDepthWrite_ = true;
         bool blendEnabled_ = false;
