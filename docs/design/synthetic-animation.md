@@ -153,9 +153,10 @@ learns from.
 The first experiment has a design note of its own, kept outside the
 repository for now. Its choices:
 
-- Bodies: torso, two thighs, two shins, two feet. Nine degrees of freedom:
-  position and pitch of the root plus six joints.
-- Dynamics: the 9x9 mass matrix is built from per-body Jacobians and
+- Bodies: torso, two thighs, two shins, two rear feet and two toes.
+  Eleven degrees of freedom: position and pitch of the root plus six
+  actuated joints and two passive toe joints.
+- Dynamics: the 11x11 mass matrix is built from per-body Jacobians and
   solved directly. At this size it is the easiest code to verify, and the
   implicit terms need the matrix anyway. Double precision, no allocation.
 - Integrator: semi-implicit Euler, 1 ms step. Every stiff force is folded
@@ -164,9 +165,9 @@ repository for now. Its choices:
 - Strength limit: a joint whose spring torque exceeds its strength is
   switched to a constant torque and the system is solved again. At most
   four solves per step.
-- Contact: heel and toe points per foot, a spring-damper for the normal
-  force, smoothed Coulomb friction. The ground is a function of position,
-  so boxes and stairs can be added.
+- Contact: heel, ball and toe-tip points per foot, a spring-damper for
+  the normal force, smoothed Coulomb friction. The ground is a function
+  of position, so boxes and stairs can be added.
 - Search defaults: 64 samples (`synthanimsearch` uses 128), 16 rounds
   per window, a knot every 0.1 s, a 0.8 s horizon, one knot committed per
   window. Each round mixes noise scales 1, 0.3 and 0.1 over the samples.
@@ -205,7 +206,7 @@ time, then none; the stance terms (flat on the ground, no motion) cover
 every other foot. The swing hand-overs are hard switches, without a ramp.
 
 Terms beyond the list above: foot goal and close goal (heel distance from
-the target plus heel and toe height), stance flatness and motion, torque
+the target plus heel and ball height), stance flatness and motion, torque
 rate, fall. The settle term ends the closing step at rest. Its weight
 ramps from 0 at the close goal time to full over 0.6 s. It charges the
 centre of mass's horizontal distance outside the middle fifth of the
@@ -410,6 +411,49 @@ push; wall time per run on 16 threads:
   window, so windows drift off the 0.1 s grid and the old rule can
   learn of the push later (legacy fails at 28.5 where delay 0
   recovers).
+
+### Toes
+
+Each foot is a rear foot (heel to ball, 73 % of the foot) and a toe
+segment hinged at the ball, with contacts at heel, ball and toe tip. The
+toe joint is passive: a spring toward 0 (30 N m/rad), damping 0.5 N m
+s/rad, limits -20 to +60 degrees, no actuator, so the search's control
+vector is unchanged. The toes take a fifth of the foot mass, placed so
+the straight foot keeps the old foot's centre of mass and inertia. The
+stance, contact-margin and foot-goal terms use the rear-foot contacts
+(heel and ball), so the toes bend freely under a stance foot; the
+support interval for the margins is still the contacting points' x
+extent, so it reaches the toe tip.
+
+Step task, seeds 1 to 8, against the same code without toes (heel errors
+in cm, step / close):
+
+| seed | no toes: cost | errors      | toes: cost | errors      |
+|------|---------------|-------------|------------|-------------|
+| 1    | 4.9           | -1.2 / -0.2 | 4.6        | -0.5 / -0.9 |
+| 2    | 1.9           | -0.2 / -0.1 | 7.5        | -1.3 / -0.8 |
+| 3    | 26.2 (drag)   | -1.3 / -5.4 | 3.9        | +0.0 / +0.1 |
+| 4    | 16.2 (drag)   | +0.0 / -4.1 | 6.9        | -0.1 / -3.0 |
+| 5    | 2.1           | -0.1 / -0.0 | 3.4        | -0.2 / -0.7 |
+| 6    | 2.4           | -0.1 / -0.1 | 2.9        | -0.0 / -0.8 |
+| 7    | 6.2           | -0.0 / -0.1 | 6.1        | -0.1 / -4.2 |
+| 8    | 17.8 (drag)   | -0.7 / -2.8 | 4.9        | -0.4 / -0.4 |
+
+- No seed drags the closing heel any more (three did, landing about
+  30 cm short and sliding), and the mean cost drops from 9.7 to 5.0.
+  The closing heel lands a little short instead: within 1 cm on six
+  seeds, 3 and 4 cm short on two.
+- The trailing foot rolls: its heel lifts at about 1.2 s with the ball
+  down, for 0.3 to 0.9 s, and the toe joint peaks at 0.18 to 0.33 rad
+  before toe-off. The heel rises only 2 to 3.5 cm. The leading foot
+  lifts off flat.
+- Stand at effort 0.5: margin 0.126 m (0.104 without toes), bump growth
+  5.1 / 4.8 (4.0): the passive toes give the replayed plan less to push
+  against. Forward push with a 0.1 s reaction delay: recovers at 21.25,
+  fails at 22.5 N s (19.75 / 20.5 without toes); the body rises onto
+  the balls, heels up 2 to 2.6 cm, toes at 0.19 rad.
+- A step run takes 31 s instead of 24 s (11 degrees of freedom and six
+  contacts instead of 9 and four).
 
 ## CPU and GPU
 
