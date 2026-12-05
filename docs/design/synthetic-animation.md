@@ -328,8 +328,8 @@ worst, and draws them as faint ghosts. It also renders headless shots.
 With the closing step, the defaults set by the search program came from
 comparing eight seeds:
 
-- 256 samples per round instead of 128, for `step` only. More samples halved the number
-  of seeds whose search fails.
+- 256 samples per round instead of 128, for `step` only. More samples
+  halved the number of seeds whose search fails.
 - footGoal 1200 and closeGoal 800, slip 30.
 - goalLinear 0.02: a length, not a weight. It adds 0.02 times the heel's
   distance from its target, smoothed over a millimetre, to the squared
@@ -588,6 +588,138 @@ Expected order of speed-ups:
 
 The choice waits for measured step times from the 3D solver.
 
+## Roadmap
+
+Direction agreed on 2026-12-05. None of it past the planar biped is built.
+
+### End state
+
+Offline, physics and the search stay the data generator. They replace
+motion capture as the source and add variables capture cannot vary:
+effort, body proportions, load, injury, goals and terrain.
+
+At run time a kinematic pose network is the default: pose history, goal
+and character parameters in, the next poses out, no physics. It is
+cheaper than a physics controller, cannot fall by mistake, blends with
+authored animation and is deterministic. It reacts only within its
+training data, slides feet without IK correction, and drifts over long
+runs.
+
+Physics runs only where it carries the realism: a hit that sends the
+character over a railing, sports, shoving. The switch is animation to
+powered ragdoll and back, which needs both sides to share one body
+model. The value network flags a state about to lose balance and so
+triggers the switch.
+
+One shared network covers one body plan. Size, build, load, injury and
+style are inputs; a main character gets a style input or a fine-tuned
+copy. Only a different body plan, such as a quadruped, gets its own
+network.
+
+### Control and timing
+
+Physics and the PD controllers run at 500 to 1000 Hz. A physics
+controller acts at about 30 Hz and outputs joint targets, never torques.
+The pose network outputs the next poses at the same rate.
+
+Idle, start, run, turn and stop are one loop with a changing goal: speed
+zero at a spot is idle, a path is a run. Foot placement is the network's
+choice by default. Optional footstep targets for the next one or two
+steps cover stairs, stepping stones and grid cells; a footstep planner
+above the network produces them when terrain demands.
+
+### Intermediate networks
+
+Helpers for the search, in priority order:
+
+1. Value. Built; next it goes into the search as a terminal estimate and
+   for pruning, and filters the dataset by quality.
+2. Proposal. State and goal to targets. Bootstraps data: the search
+   polishes the guess instead of inventing motion. One network with a
+   skill input, not one per movement, so transitions and balance are
+   shared.
+3. Learned dynamics. Screens candidates faster than physics; the best
+   few are checked in real physics. Errors compound, so it comes last.
+
+### Data
+
+Episodes have to contain transitions: several goals per episode, goals
+changed mid-motion, hits during a turn. Clips of single motions give a
+network that stutters between them.
+
+Parameter coverage is planned, not random, with samples concentrated
+where the network is weakest. Data is the lasting asset: a retrain from
+all of it takes hours on a GPU, generating it takes weeks of CPU.
+
+New skills are added by fine-tuning on new data mixed with a share of
+the old. The goal encoding is generic (target contacts, root path,
+posture parameters) rather than a list of skills, so a new skill needs
+data, not a new input layout.
+
+### Scenes, posture and style
+
+Sitting, lying and leaning need full-body contacts (3D stage) and scene
+geometry as input: seat height and depth, backrest, armrests, or a local
+height map. Goals are contacts ("pelvis on the seat, back on the
+backrest"), not poses. Soft furniture is only approximated by soft
+contacts.
+
+Any cost term or goal varied during training becomes a slider: upright
+or relaxed, spine flex, effort, leg and hand placement, gaze, fatigue.
+Combinations far from the training data degrade.
+
+### Cutscenes
+
+Cutscenes are offline, so the search runs directly on the director's
+beats with no network: timed contacts, targets and style values, motion
+filled in physically between them. Changing a beat reruns a stretch.
+Acting, faces and fingers are out of scope; exact poses and timing need
+a small kinematic correction or an animator pass.
+
+### Video reference
+
+Monocular 3D pose estimation gives a body trajectory with sliding feet,
+depth error and jitter. A cost term that tracks it, with physics
+enforcing contact and balance, cleans it up and retargets it to our
+body. Fast motion, occlusion, hands and unmodelled objects stay weak.
+Video-derived motion can also train a naturalness discriminator, the
+answer to the style risk under "Where it may fail".
+
+### Motion description language
+
+A text timeline of beats, contacts, targets and style values, naming
+scene objects:
+
+```
+character hero  effort 0.3  load backpack(8kg)
+at 0.0   idle
+at 1.0   walk to chair_1  speed 1.2
+by 4.0   sit chair_1  posture relaxed(0.7)  hands on armrests
+at 6.5   look at door  head_only
+at 8.0   stand  then walk to door  speed 0.9  limp left(0.4)
+```
+
+It is the search's goal specification made readable and is worth having
+without any language model. A frontier LLM can write it from prose and a
+scene's object list. It is good at intent, order and style values and
+weak at feasible numbers and 3D reach. So a parser validates it, the
+search decides feasibility and reports failures in plain terms ("earliest
+feasible 4.6 s"), and the LLM revises. The LLM can also caption generated
+motion, which gives text-labelled data for a later text-conditioned
+network.
+
+### Stages
+
+1. Planar biped: night datasets, value network in the search, recovery
+   step, walking to a goal, idle variation, biomechanics checks.
+2. MuJoCo 3D humanoid: standing and push recovery in every direction,
+   walking and turning, randomised body and load.
+3. Proposal network and bootstrapped data; multi-goal episodes.
+4. First run-time network, kinematic pose output, steered by velocity,
+   heading and effort.
+5. Scene contacts (sitting, lying), footstep targets, video reference,
+   the description language.
+
 ## What is new and what is not
 
 Not new: trajectory optimisation for characters, sampling-based control,
@@ -611,8 +743,8 @@ mostly batch scripts.
 
 Everything about cost and data volume is from memory of published work,
 not measured. Only the planar solver and its sample counts have been
-tried; no network has. The step costs and speed-up factors under "CPU
-and GPU" are estimates.
+tried; the value network only on smoke data. The step costs and speed-up
+factors under "CPU and GPU" are estimates.
 
 ## Possible first experiments
 
