@@ -14,8 +14,12 @@ import struct
 import sys
 
 MAGIC = b"SAEP"
-VERSION = 1
-_HEAD = struct.Struct("<4s7I")
+VERSION = 2
+_START = struct.Struct("<4sI")
+# After the version: dofs, contacts, state, window and rollout counts,
+# row size; version 2 adds feet, actuated, goal and drive row sizes.
+_HEAD = {1: struct.Struct("<6I"), 2: struct.Struct("<10I")}
+_PARAMETER_HEAD = struct.Struct("<2I")
 _CONFIG = struct.Struct("<QfIfffiffIIIffI")
 _LABELS = struct.Struct("<IIfff")
 _ROLLOUT = struct.Struct("<IHHIIff")
@@ -27,61 +31,114 @@ CONFIG_FIELDS = (
 )
 LABEL_FIELDS = ("recovered", "fell", "fall_time", "min_margin",
                 "final_pitch")
+# Leading fields of parameter block version 1; per body length and mass,
+# then per joint strength, kp, kd, rest, min and max angle follow.
+PARAMETER_FIELDS = ("height", "mass", "gravity", "effort", "kp_scale",
+                    "kd_scale", "body_count", "joint_count")
+
+
+def goal_size(feet):
+    """Goal row: stand height, swing foot, per foot present, dx, time to."""
+    return 2 + 3 * feet
+
+
+def drive_size(actuated):
+    """Drive row: PD target per actuated joint, then stiffness scale."""
+    return actuated + 1
 
 
 class Episode:
-    """One episode: config and labels dicts, states as rows of floats."""
+    """One episode: config and labels dicts, states as rows of floats.
+
+    goals and drives hold one row per state, window_goals and
+    window_drives one per window; all are empty in a version 1 file, as
+    is parameters (the character block)."""
 
     def __init__(self):
+        self.version = 0
         self.dofs = 0
         self.contacts = 0
+        self.feet = 0
+        self.actuated = 0
         self.row_size = 0
+        self.goal_size = 0
+        self.drive_size = 0
         self.state_count = 0
         self.window_count = 0
         self.rollout_count = 0
         self.config = {}
         self.labels = {}
+        self.parameter_version = 0
+        self.parameters = ()
         self.states = []
+        self.goals = []
+        self.drives = []
         self.windows = []
+        self.window_goals = []
+        self.window_drives = []
         self.rollouts = []
 
 
+def _take(f, fmt, path):
+    data = f.read(fmt.size)
+    if len(data) != fmt.size:
+        raise ValueError("%s: short file" % path)
+    return fmt.unpack(data)
+
+
 def read_episode(path, header_only=False, rollouts=True):
-    """Reads an episode file; header_only skips the arrays, rollouts=False
-    the windows and rollout records."""
-    with open(path, "rb") as f:
-        data = f.read() if not header_only else f.read(
-            _HEAD.size + _CONFIG.size + _LABELS.size)
-    magic, version, dofs, contacts, states, windows, rollouts, size = \
-        _HEAD.unpack_from(data, 0)
-    if magic != MAGIC or version != VERSION:
-        raise ValueError("%s: not a version %d episode" % (path, VERSION))
+    """Reads a version 1 or 2 episode file; header_only skips the arrays,
+    rollouts=False the windows and rollout records."""
     ep = Episode()
-    ep.dofs, ep.contacts, ep.row_size = dofs, contacts, size
-    ep.state_count, ep.window_count = states, windows
-    ep.rollout_count = rollouts
-    offset = _HEAD.size
-    ep.config = dict(zip(CONFIG_FIELDS, _CONFIG.unpack_from(data, offset)))
-    offset += _CONFIG.size
-    ep.labels = dict(zip(LABEL_FIELDS, _LABELS.unpack_from(data, offset)))
-    offset += _LABELS.size
-    if header_only:
-        return ep
-    row = struct.Struct("<%df" % size)
-    for _ in range(states):
+    with open(path, "rb") as f:
+        magic, ep.version = _take(f, _START, path)
+        if magic != MAGIC or ep.version not in _HEAD:
+            raise ValueError("%s: not a version 1 or 2 episode" % path)
+        head = _take(f, _HEAD[ep.version], path)
+        (ep.dofs, ep.contacts, ep.state_count, ep.window_count,
+         ep.rollout_count, ep.row_size) = head[:6]
+        if ep.version >= 2:
+            ep.feet, ep.actuated, ep.goal_size, ep.drive_size = head[6:]
+            if (ep.goal_size != goal_size(ep.feet)
+                    or ep.drive_size != drive_size(ep.actuated)):
+                raise ValueError("%s: inconsistent row sizes" % path)
+        ep.config = dict(zip(CONFIG_FIELDS, _take(f, _CONFIG, path)))
+        ep.labels = dict(zip(LABEL_FIELDS, _take(f, _LABELS, path)))
+        if ep.version >= 2:
+            ep.parameter_version, count = _take(f, _PARAMETER_HEAD, path)
+            ep.parameters = _take(f, struct.Struct("<%df" % count), path)
+        if header_only:
+            return ep
+        data = f.read()
+    offset = 0
+    row = struct.Struct("<%df" % ep.row_size)
+    goal = struct.Struct("<%df" % ep.goal_size)
+    drive = struct.Struct("<%df" % ep.drive_size)
+    full = row.size + goal.size + drive.size
+    if ep.state_count * full + ep.window_count * (4 + full) \
+            + ep.rollout_count * _ROLLOUT.size != len(data):
+        raise ValueError("%s: size does not match the header" % path)
+    for _ in range(ep.state_count):
         ep.states.append(row.unpack_from(data, offset))
         offset += row.size
+        if ep.version >= 2:
+            ep.goals.append(goal.unpack_from(data, offset))
+            ep.drives.append(drive.unpack_from(data, offset + goal.size))
+            offset += goal.size + drive.size
     if not rollouts:
         return ep
-    for _ in range(windows):
+    for _ in range(ep.window_count):
         (step,) = struct.unpack_from("<I", data, offset)
         ep.windows.append((step, row.unpack_from(data, offset + 4)))
         offset += 4 + row.size
-    for _ in range(rollouts):
+        if ep.version >= 2:
+            ep.window_goals.append(goal.unpack_from(data, offset))
+            ep.window_drives.append(drive.unpack_from(data,
+                                                      offset + goal.size))
+            offset += goal.size + drive.size
+    for _ in range(ep.rollout_count):
         ep.rollouts.append(_ROLLOUT.unpack_from(data, offset))
         offset += _ROLLOUT.size
-    if offset != len(data):
-        raise ValueError("%s: %d trailing bytes" % (path, len(data) - offset))
     return ep
 
 
@@ -129,6 +186,39 @@ def _threshold(rows, edges):
     return ">%.1f" % edges[-1][1] if prev else "-"
 
 
+class _V2Stats:
+    """Ranges of the version 2 goal, drive and parameter fields."""
+
+    def __init__(self):
+        self.rows = 0
+        self.goal_rows = 0
+        self.targets = [math.inf, -math.inf]
+        self.stiffness = [math.inf, -math.inf]
+        self.heights = set()
+
+    def add(self, ep):
+        self.rows += len(ep.drives)
+        self.heights.add(round(ep.parameters[0], 3))
+        for goal, drive in zip(ep.goals, ep.drives):
+            if any(goal[2 + 3 * f] for f in range(ep.feet)):
+                self.goal_rows += 1
+            if drive[:-1]:
+                self.targets[0] = min(self.targets[0], min(drive[:-1]))
+                self.targets[1] = max(self.targets[1], max(drive[:-1]))
+            self.stiffness[0] = min(self.stiffness[0], drive[-1])
+            self.stiffness[1] = max(self.stiffness[1], drive[-1])
+
+    def line(self):
+        if not self.rows:
+            return "no goal or drive rows"
+        return ("v2 rows %d: foot goal %.0f%%, PD targets %.2f to %.2f "
+                "rad, stiffness scale %.2f to %.2f, heights %s"
+                % (self.rows, 100.0 * self.goal_rows / self.rows,
+                   self.targets[0], self.targets[1], self.stiffness[0],
+                   self.stiffness[1],
+                   " ".join("%g" % h for h in sorted(self.heights))))
+
+
 def stats(root, out=sys.stdout):
     summary = os.path.join(root, "summary.csv")
     with open(summary, newline="") as f:
@@ -140,8 +230,13 @@ def stats(root, out=sys.stdout):
     rec = sum(int(r["recovered"]) for r in rows)
     fell = sum(int(r["fell"]) for r in rows)
     states = rollouts = size = 0
+    versions = {}
+    v2 = _V2Stats()
     for path in episode_paths(root):
         ep = read_episode(path, header_only=True)
+        if ep.version >= 2:
+            v2.add(read_episode(path, rollouts=False))
+        versions[ep.version] = versions.get(ep.version, 0) + 1
         states += ep.state_count
         rollouts += ep.rollout_count
         size += os.path.getsize(path)
@@ -153,6 +248,9 @@ def stats(root, out=sys.stdout):
           "search wall %.0f s (%.1f s/episode)"
           % (states, rollouts, size / 1e6, wall, wall / max(n, 1)),
           file=out)
+    print("formats %s; %s" % (", ".join(
+        "v%d %d" % item for item in sorted(versions.items())) or "-",
+        v2.line()), file=out)
     print("\nrecovery by direction:", file=out)
     for name in ("forward", "backward"):
         print("  %-8s %s" % (name, _rate(
