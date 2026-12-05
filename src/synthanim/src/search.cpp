@@ -1,10 +1,12 @@
 #include <synthanim/search.h>
 #include <synthanim/spline.h>
+#include <synthanim/stability.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 
 namespace synthanim
 {
@@ -12,6 +14,27 @@ namespace synthanim
     {
         constexpr uint32_t kRobustIteration = 0xFFFFFFFFu;
         constexpr uint32_t kCommittedNoise = 0xFFFFFFFEu;
+        constexpr int kObservedMarginStride = 10;
+
+        double rolloutMargin(Model const& model,
+            Terrain const& terrain,
+            Workspace const& workspace,
+            int stepsRun)
+        {
+            double result = std::numeric_limits<double>::max();
+            for (int i = 0; i <= stepsRun; i += kObservedMarginStride)
+            {
+                Kinematics const kin = computeKinematics(model,
+                    workspace.states[std::size_t(i)]);
+                Support const support = supportOf(model, terrain, kin, 1e-3);
+                if (!support.empty)
+                {
+                    result = std::min(result,
+                        stabilityMargin(model, kin, support));
+                }
+            }
+            return result;
+        }
     } // namespace
 
     void BestTrajectory::publish(std::shared_ptr<Trajectory const> trajectory)
@@ -165,6 +188,12 @@ namespace synthanim
     long long Search::stepCount() const
     {
         return stepCount_;
+    }
+
+    void Search::setRolloutObserver(
+        std::function<void(RolloutSummary const&)> observer)
+    {
+        rolloutObserver_ = std::move(observer);
     }
 
     void Search::setPush(Push const& push)
@@ -359,6 +388,20 @@ namespace synthanim
             windowRecords_.clear();
             std::size_t finalRecord = 0;
             logRollout(window, 0, 0, false, windowStart, best, bestResult);
+            if (rolloutObserver_)
+            {
+                rolloutObserver_({ window,
+                    0,
+                    0,
+                    &windowStart,
+                    bestResult.fell,
+                    bestResult.stepsRun,
+                    bestResult.cost.total,
+                    rolloutMargin(model_,
+                        terrain_,
+                        workspace_,
+                        bestResult.stepsRun) });
+            }
             publish(workspace_, bestResult);
 
             for (int iteration = 0; iteration < config_.iterations; ++iteration)
@@ -382,6 +425,12 @@ namespace synthanim
                             window,
                             workspace,
                             slot.simulated);
+                        slot.minMargin = rolloutObserver_
+                            ? rolloutMargin(model_,
+                                  terrain_,
+                                  workspace,
+                                  slot.result.stepsRun)
+                            : 0.0;
                     });
 
                 int chosen = -1;
@@ -410,6 +459,17 @@ namespace synthanim
                         windowStart,
                         slot.spline,
                         slot.result);
+                    if (rolloutObserver_)
+                    {
+                        rolloutObserver_({ window,
+                            iteration,
+                            i + 1,
+                            &windowStart,
+                            slot.result.fell,
+                            slot.result.stepsRun,
+                            slot.result.cost.total,
+                            slot.minMargin });
+                    }
                 }
 
                 if (chosen >= 0)

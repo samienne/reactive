@@ -1,6 +1,6 @@
 # synthanim — agent notes
 
-*Last verified against `361709fb` plus uncommitted work (2026-12-05).*
+*Last verified against `7fe80727` plus uncommitted work (2026-12-05).*
 
 Planar biped simulation and a sampling search over joint controls. Concepts
 are in `readme.md`; project-wide conventions are in the top-level `docs/`.
@@ -12,7 +12,8 @@ are in `readme.md`; project-wide conventions are in the top-level `docs/`.
   `cost.h`, `rollout.h`, `sampler.h`, `search.h`, `rolloutlog.h`,
   `random.h`, `stability.h` (margin of stability and per-run robustness
   metrics, not costs), `conditions.h` (push, reaction delay, motor
-  noise, robust evaluation).
+  noise, robust evaluation), `episode.h` (the compact recorded episode
+  for datasets).
 - `src/` — one `.cpp` per header.
 - `test/` — the `synthanimtest` unit tests; `testmodels.*` holds the shared
   test models and helpers.
@@ -180,6 +181,21 @@ Each window writes its starting spline (iteration 0, sample 0) and every
 sample, flagged `kRolloutFell`, `kRolloutImproved` (beat the window's best
 so far) and `kRolloutFinal` (the one the window committed from; exactly one
 per window). `steps` is the horizon, `stepsRun` what was simulated.
+
+## Episode file (`episode.cpp`, `synthanimsearch --record`)
+
+The compact per-episode record for training data, layout in the
+`writeEpisode` doxygen. Unlike the rollout log it is explicitly
+little-endian, float32 and versioned by `kEpisodeVersion` alone (bump
+it on any layout change), and its readers are `readEpisode` and
+`tools/synthanim/dataset.py`. It holds a committed state row every
+10 ms, one row per search window start, and one 24-byte record per
+sampled rollout. The rollout records come from
+`Search::setRolloutObserver`; their margin is computed on every tenth
+rollout state only when an observer is set, so recording does not
+change the search. The contact forces of a row come from re-stepping the
+committed state without motor noise. `--record` rejects `--seeds` above
+1. The batch runner is `tools/synthanim/batch.py`.
 
 ## Trajectory file (`synthanimsearch --out`)
 

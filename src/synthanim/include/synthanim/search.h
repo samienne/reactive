@@ -120,6 +120,25 @@ namespace synthanim
     };
 
     /**
+     * @brief One sampled rollout of a search, as seen by an observer.
+     *
+     * Sample 0 of iteration 0 is the window's proposal. minMargin is the
+     * smallest stability margin of every tenth state, the last robust
+     * realisation's when there are several.
+     */
+    struct RolloutSummary
+    {
+        int window;
+        int iteration;
+        int sample;
+        State const* start;
+        bool fell;
+        int stepsRun;
+        double cost;
+        double minMargin;
+    };
+
+    /**
      * @brief Searches for joint controls that achieve a Goal.
      *
      * The motion is committed in windows of one knot spacing, each the
@@ -201,12 +220,22 @@ namespace synthanim
          */
         long long stepCount() const;
 
+        /**
+         * @brief Calls observer with every sampled rollout, on the thread
+         * that runs the search.
+         *
+         * An observer adds the margin computation to every rollout.
+         */
+        void setRolloutObserver(
+            std::function<void(RolloutSummary const&)> observer);
+
     private:
         struct alignas(64) Slot
         {
             ControlSpline spline;
             RolloutResult result;
             int simulated;
+            double minMargin;
         };
 
         RolloutInput makeInput(State const& start,
@@ -227,6 +256,7 @@ namespace synthanim
         Proposal proposal_;
         RolloutPool& pool_;
         RolloutLog* log_;
+        std::function<void(RolloutSummary const&)> rolloutObserver_;
         Conditions conditions_;
         MotorNoiseState committedNoise_{};
         uint32_t modelId_ = 0;

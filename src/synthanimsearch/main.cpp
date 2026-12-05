@@ -1,5 +1,6 @@
 #include <synthanim/cost.h>
 #include <synthanim/dynamics.h>
+#include <synthanim/episode.h>
 #include <synthanim/model.h>
 #include <synthanim/rolloutlog.h>
 #include <synthanim/sampler.h>
@@ -51,6 +52,7 @@ namespace
         std::vector<std::pair<std::string, double>> weights;
         std::string logPath;
         std::string outPath;
+        std::string recordPath;
         int outStride = 1;
         bool bench = false;
         bool quiet = false;
@@ -70,7 +72,8 @@ namespace
             "         [--reaction-delay D] [--motor-noise S]\n"
             "         [--robust K] [--robust-mode mean|worst]\n"
             "         [--weight TERM=V]\n"
-            "         [--log FILE] [--out FILE] [--out-stride K] [--quiet]\n"
+            "         [--log FILE] [--out FILE] [--out-stride K]\n"
+            "         [--record FILE] [--quiet]\n"
             "         [--bench]\n");
     }
 
@@ -245,6 +248,10 @@ namespace
             {
                 options.outPath = argv[++i];
             }
+            else if (arg == "--record")
+            {
+                options.recordPath = argv[++i];
+            }
             else if (arg == "--out-stride")
             {
                 options.outStride = std::max(1, std::atoi(argv[++i]));
@@ -253,6 +260,10 @@ namespace
             {
                 return false;
             }
+        }
+        if (!options.recordPath.empty() && options.seeds > 1)
+        {
+            return false;
         }
         return options.task == "stand" || options.task == "step";
     }
@@ -579,6 +590,57 @@ namespace
             comVelocity(model, kin).x,
             kin.angle[0]);
     }
+    constexpr int kRecordStride = 10;
+
+    bool writeRecord(std::string const& path,
+        Model const& model,
+        Terrain const& terrain,
+        Options const& options,
+        SamplerConfig const& config,
+        double duration,
+        std::vector<State> const& states,
+        std::vector<Controls> const& controls,
+        std::vector<uint32_t> const& windowSteps,
+        std::vector<EpisodeRollout> rollouts)
+    {
+        Episode episode;
+        episode.dofs = uint32_t(dofCount(model));
+        episode.contacts = uint32_t(model.contactCount);
+        EpisodeConfig& out = episode.config;
+        out.seed = config.seed;
+        out.effort = float(options.effort);
+        out.hasPush = options.push ? 1 : 0;
+        out.pushTime = float(options.pushSpec.startTime);
+        out.pushDuration = float(options.pushSpec.duration);
+        out.pushForce = float(options.pushSpec.force.x);
+        out.pushBody = options.pushSpec.body;
+        out.reactionDelay = float(options.conditions.reactionDelay);
+        out.motorNoise = float(options.conditions.motorNoise.scale);
+        out.samples = uint32_t(config.samples);
+        out.iterations = uint32_t(config.iterations);
+        out.robust = uint32_t(options.conditions.robustSamples);
+        out.duration = float(duration);
+        out.stateInterval = float(config.dt * kRecordStride);
+        out.logVersion = currentRolloutLogHeader().version;
+        episode.labels = episodeLabels(model, terrain, states);
+
+        Push const* push = options.push ? &options.pushSpec : nullptr;
+        for (std::size_t i = 0; i < states.size(); i += kRecordStride)
+        {
+            std::vector<float> const row =
+                episodeRow(model, terrain, states, controls, push, i);
+            episode.states.insert(episode.states.end(), row.begin(), row.end());
+        }
+        for (uint32_t step : windowSteps)
+        {
+            std::size_t const i =
+                std::min(std::size_t(step), states.size() - 1);
+            episode.windows.push_back({ step,
+                episodeRow(model, terrain, states, controls, push, i) });
+        }
+        episode.rollouts = std::move(rollouts);
+        return writeEpisode(path, episode);
+    }
 } // namespace
 
 int main(int argc, char** argv)
@@ -737,6 +799,27 @@ int main(int argc, char** argv)
         conditions.hasPush = options.push;
         conditions.push = options.pushSpec;
         search.setConditions(conditions);
+        std::vector<uint32_t> windowSteps;
+        std::vector<EpisodeRollout> rollouts;
+        if (!options.recordPath.empty())
+        {
+            search.setRolloutObserver(
+                [&](RolloutSummary const& summary)
+                {
+                    if (int(windowSteps.size()) <= summary.window)
+                    {
+                        windowSteps.push_back(uint32_t(
+                            std::lround(summary.start->time / config.dt)));
+                    }
+                    rollouts.push_back({ uint32_t(summary.window),
+                        uint16_t(summary.iteration),
+                        uint16_t(summary.sample),
+                        summary.fell ? 1u : 0u,
+                        uint32_t(summary.stepsRun),
+                        float(summary.cost),
+                        float(std::min(1e9, summary.minMargin)) });
+                });
+        }
 
         std::printf("task %s, %d threads, %d samples x %d iterations, "
                     "seed %llu\n",
@@ -775,6 +858,24 @@ int main(int argc, char** argv)
             bestCost = cost;
             bestSeed = config.seed;
             bestLogPath = logPath;
+        }
+        if (!options.recordPath.empty()
+            && !writeRecord(options.recordPath,
+                model,
+                terrain,
+                options,
+                config,
+                duration,
+                search.committed(),
+                search.committedControls(),
+                windowSteps,
+                std::move(rollouts)))
+        {
+            std::fprintf(stderr,
+                "cannot write %s\n",
+                options.recordPath.c_str());
+            removeLogs();
+            return 1;
         }
     }
     double const seconds =
