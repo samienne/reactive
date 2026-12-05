@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -19,6 +20,10 @@ namespace
         Episode episode;
         episode.dofs = 3;
         episode.contacts = 2;
+        episode.feet = 2;
+        episode.actuated = 2;
+        episode.parameterVersion = kEpisodeParameterVersion;
+        episode.parameters = { 1.75f, 75.0f, 9.81f, 0.25f };
         episode.config.seed = 0x0123456789ABCDEFull;
         episode.config.effort = 0.25f;
         episode.config.hasPush = 1;
@@ -41,9 +46,19 @@ namespace
             episode.states.push_back(float(i) * 0.5f);
         }
         episode.states.back() = std::nanf("");
+        for (uint32_t i = 0; i < 2 * goalRowSize(2); ++i)
+        {
+            episode.goals.push_back(float(i) - 3.0f);
+        }
+        for (uint32_t i = 0; i < 2 * driveRowSize(2); ++i)
+        {
+            episode.drives.push_back(float(i) * 0.25f);
+        }
         EpisodeWindow window;
         window.step = 100;
         window.row.assign(size, -2.0f);
+        window.goal.assign(goalRowSize(2), 4.0f);
+        window.drive.assign(driveRowSize(2), 0.5f);
         episode.windows.push_back(window);
         episode.rollouts.push_back({ 0, 3, 7, 1, 250, 12.5f, -0.25f });
         episode.rollouts.push_back({ 0, 15, 128, 0, 900, 3.0f, 0.05f });
@@ -53,6 +68,77 @@ namespace
     std::string tempPath(char const* name)
     {
         return std::string(::testing::TempDir()) + name;
+    }
+
+    class Bytes
+    {
+    public:
+        void u32(uint32_t value)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                bytes_.push_back(char((value >> (8 * i)) & 0xFF));
+            }
+        }
+
+        void f32(float value)
+        {
+            uint32_t bits;
+            std::memcpy(&bits, &value, sizeof bits);
+            u32(bits);
+        }
+
+        bool save(std::string const& path) const
+        {
+            std::ofstream out(path, std::ios::binary);
+            out.write(bytes_.data(), std::streamsize(bytes_.size()));
+            return bool(out);
+        }
+
+    private:
+        std::vector<char> bytes_;
+    };
+
+    /**
+     * @brief A version 1 file: one dof, one contact, one state, one
+     * window and one rollout.
+     */
+    Bytes versionOneEpisode()
+    {
+        Bytes file;
+        file.u32(0x50454153);
+        for (uint32_t value : { 1u, 1u, 1u, 1u, 1u, 1u, rowSize(1, 1) })
+        {
+            file.u32(value);
+        }
+        file.u32(7);
+        file.u32(0);
+        file.f32(0.5f);
+        for (int i = 0; i < 13; ++i)
+        {
+            file.u32(0);
+        }
+        file.u32(1);
+        file.u32(0);
+        file.f32(-1.0f);
+        file.f32(0.125f);
+        file.f32(0.0f);
+        for (float value : { 0.0f, 1.0f, 2.0f, 1.0f, 700.0f, 0.05f })
+        {
+            file.f32(value);
+        }
+        file.u32(100);
+        for (int i = 0; i < 6; ++i)
+        {
+            file.f32(-2.0f);
+        }
+        file.u32(0);
+        file.u32((7u << 16) | 3u);
+        file.u32(1);
+        file.u32(250);
+        file.f32(12.5f);
+        file.f32(-0.25f);
+        return file;
     }
 } // namespace
 
@@ -66,8 +152,13 @@ TEST(EpisodeTest, RoundTripsEveryField)
     ASSERT_TRUE(readEpisode(path, read));
     std::remove(path.c_str());
 
+    EXPECT_EQ(kEpisodeVersion, read.version);
     EXPECT_EQ(written.dofs, read.dofs);
     EXPECT_EQ(written.contacts, read.contacts);
+    EXPECT_EQ(written.feet, read.feet);
+    EXPECT_EQ(written.actuated, read.actuated);
+    EXPECT_EQ(written.parameterVersion, read.parameterVersion);
+    EXPECT_EQ(written.parameters, read.parameters);
     EXPECT_EQ(written.config.seed, read.config.seed);
     EXPECT_EQ(written.config.effort, read.config.effort);
     EXPECT_EQ(written.config.hasPush, read.config.hasPush);
@@ -95,10 +186,14 @@ TEST(EpisodeTest, RoundTripsEveryField)
         EXPECT_EQ(written.states[i], read.states[i]);
     }
     EXPECT_TRUE(std::isnan(read.states.back()));
+    EXPECT_EQ(written.goals, read.goals);
+    EXPECT_EQ(written.drives, read.drives);
 
     ASSERT_EQ(1u, read.windows.size());
     EXPECT_EQ(100u, read.windows[0].step);
     EXPECT_EQ(written.windows[0].row, read.windows[0].row);
+    EXPECT_EQ(written.windows[0].goal, read.windows[0].goal);
+    EXPECT_EQ(written.windows[0].drive, read.windows[0].drive);
 
     ASSERT_EQ(2u, read.rollouts.size());
     for (std::size_t r = 0; r < 2; ++r)
@@ -130,6 +225,50 @@ TEST(EpisodeTest, StartsWithMagicAndLittleEndianVersion)
     EXPECT_EQ(0, bytes[5]);
     EXPECT_EQ(0, bytes[6]);
     EXPECT_EQ(0, bytes[7]);
+}
+
+TEST(EpisodeTest, ReadsVersionOneFile)
+{
+    std::string const path = tempPath("episode_v1.saep");
+    ASSERT_TRUE(versionOneEpisode().save(path));
+
+    Episode read;
+    ASSERT_TRUE(readEpisode(path, read));
+    std::remove(path.c_str());
+
+    EXPECT_EQ(1u, read.version);
+    EXPECT_EQ(1u, read.dofs);
+    EXPECT_EQ(1u, read.contacts);
+    EXPECT_EQ(0u, read.feet);
+    EXPECT_EQ(0u, read.actuated);
+    EXPECT_EQ(7u, read.config.seed);
+    EXPECT_EQ(0.5f, read.config.effort);
+    EXPECT_EQ(1u, read.labels.recovered);
+    EXPECT_EQ(0.125f, read.labels.minMargin);
+    EXPECT_EQ(0u, read.parameterVersion);
+    EXPECT_TRUE(read.parameters.empty());
+    EXPECT_EQ(std::vector<float>({ 0.0f, 1.0f, 2.0f, 1.0f, 700.0f, 0.05f }),
+        read.states);
+    EXPECT_TRUE(read.goals.empty());
+    EXPECT_TRUE(read.drives.empty());
+    ASSERT_EQ(1u, read.windows.size());
+    EXPECT_EQ(100u, read.windows[0].step);
+    EXPECT_EQ(std::vector<float>(6, -2.0f), read.windows[0].row);
+    EXPECT_TRUE(read.windows[0].goal.empty());
+    ASSERT_EQ(1u, read.rollouts.size());
+    EXPECT_EQ(3u, read.rollouts[0].iteration);
+    EXPECT_EQ(7u, read.rollouts[0].sample);
+    EXPECT_EQ(250u, read.rollouts[0].stepsRun);
+    EXPECT_EQ(12.5f, read.rollouts[0].cost);
+}
+
+TEST(EpisodeTest, RejectsMismatchedGoalRows)
+{
+    Episode episode = sampleEpisode();
+    episode.goals.pop_back();
+    std::string const path = tempPath("episode_mismatch.saep");
+    EXPECT_FALSE(writeEpisode(path, episode));
+    std::remove(path.c_str());
 }
 
 TEST(EpisodeTest, RejectsTruncatedFile)
@@ -185,4 +324,56 @@ TEST(EpisodeTest, StandingBipedIsLabelledRecovered)
     }
     EXPECT_NEAR(75.0 * model.gravity, weight, 0.05 * 75.0 * model.gravity);
     EXPECT_GT(row.back(), 0.0f);
+}
+
+TEST(EpisodeTest, BipedGoalDriveAndParameterRows)
+{
+    Model const model = makeHumanBiped(1.75, 75.0);
+    Terrain const terrain = flatTerrain();
+    State state = restState(model, terrain);
+    state.time = 0.4;
+    double const rootX = state.q[0];
+    Goal goal{ 0.95, 1, rootX + 0.3, 1.4 };
+    goal.closeFoot = 0;
+    goal.closeGoalX = rootX + 0.3;
+    goal.closeStartTime = 1.7;
+    goal.closeGoalTime = 2.3;
+
+    uint32_t const feet = uint32_t(footCount(model));
+    std::vector<float> const goalRow = episodeGoalRow(model, goal, state);
+    ASSERT_EQ(2u, feet);
+    ASSERT_EQ(goalRowSize(feet), goalRow.size());
+    EXPECT_FLOAT_EQ(0.95f, goalRow[0]);
+    EXPECT_EQ(1.0f, goalRow[1]);
+    EXPECT_EQ(1.0f, goalRow[2]);
+    EXPECT_FLOAT_EQ(0.3f, goalRow[3]);
+    EXPECT_FLOAT_EQ(1.9f, goalRow[4]);
+    EXPECT_EQ(1.0f, goalRow[5]);
+    EXPECT_FLOAT_EQ(0.3f, goalRow[6]);
+    EXPECT_FLOAT_EQ(1.0f, goalRow[7]);
+
+    state.time = 2.0;
+    EXPECT_EQ(0.0f, episodeGoalRow(model, goal, state)[1]);
+
+    Controls controls = restControls(model);
+    controls.target[kKneeR] = -0.5;
+    std::vector<float> const driveRow =
+        episodeDriveRow(model, controls, 1.5f);
+    uint32_t const actuated = actuatedCount(model);
+    EXPECT_EQ(6u, actuated);
+    ASSERT_EQ(driveRowSize(actuated), driveRow.size());
+    EXPECT_EQ(-0.5f, driveRow[kKneeR]);
+    EXPECT_EQ(1.5f, driveRow.back());
+
+    std::vector<float> const parameters =
+        episodeParameters(model, 1.75, 0.5);
+    std::size_t const bodies = std::size_t(model.bodyCount);
+    std::size_t const joints = std::size_t(model.jointCount);
+    ASSERT_EQ(8 + 2 * bodies + 6 * joints, parameters.size());
+    EXPECT_EQ(1.75f, parameters[0]);
+    EXPECT_EQ(float(totalMass(model)), parameters[1]);
+    EXPECT_EQ(0.5f, parameters[3]);
+    EXPECT_EQ(float(model.bodyCount), parameters[6]);
+    EXPECT_EQ(float(model.bones[0].length), parameters[8]);
+    EXPECT_EQ(float(model.joints[0].strength), parameters[8 + 2 * bodies]);
 }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "conditions.h"
+#include "cost.h"
 #include "dynamics.h"
 #include "model.h"
 #include "state.h"
@@ -53,12 +54,16 @@ namespace synthanim
     };
 
     /**
-     * @brief A search window's start: its committed step and state row.
+     * @brief A search window's start: its committed step and rows.
+     *
+     * goal and drive are empty in a version 1 file.
      */
     struct EpisodeWindow
     {
         uint32_t step = 0;
         std::vector<float> row;
+        std::vector<float> goal;
+        std::vector<float> drive;
     };
 
     /**
@@ -82,25 +87,94 @@ namespace synthanim
      *
      * A state row is time, q[dofs], v[dofs], contact[contacts] (1 when
      * active, else 0), normalForce[contacts] and the stability margin
-     * (NaN without support): rowSize(dofs, contacts) floats.
+     * (NaN without support): rowSize(dofs, contacts) floats. Contacts are
+     * heel, ball and toe tip per foot.
+     *
+     * Each state row has a goal row and a drive row, in goals and drives
+     * (see episodeGoalRow and episodeDriveRow). parameters is the
+     * character block of version parameterVersion (see
+     * episodeParameters). A version 1 file has no goals, drives or
+     * parameters, and feet and actuated are 0.
      */
     struct Episode
     {
+        uint32_t version = 0;
         uint32_t dofs = 0;
         uint32_t contacts = 0;
+        uint32_t feet = 0;
+        uint32_t actuated = 0;
         EpisodeConfig config;
         EpisodeLabels labels;
+        uint32_t parameterVersion = 0;
+        std::vector<float> parameters;
         std::vector<float> states;
+        std::vector<float> goals;
+        std::vector<float> drives;
         std::vector<EpisodeWindow> windows;
         std::vector<EpisodeRollout> rollouts;
     };
 
-    constexpr uint32_t kEpisodeVersion = 1;
+    constexpr uint32_t kEpisodeVersion = 2;
+
+    /**
+     * @brief The layout version of episodeParameters.
+     */
+    constexpr uint32_t kEpisodeParameterVersion = 1;
 
     /**
      * @brief Floats per state row.
      */
     uint32_t rowSize(uint32_t dofs, uint32_t contacts);
+
+    /**
+     * @brief Floats per goal row.
+     */
+    uint32_t goalRowSize(uint32_t feet);
+
+    /**
+     * @brief Floats per drive row.
+     */
+    uint32_t driveRowSize(uint32_t actuated);
+
+    /**
+     * @brief Number of actuated joints.
+     */
+    uint32_t actuatedCount(Model const& model);
+
+    /**
+     * @brief The goal at the state, in the character frame.
+     *
+     * The stand height, the swing foot (-1 for none), then per foot a
+     * present flag, its heel target's x minus the root's x and the time
+     * until its goal time: the step foot's footGoal, the close foot's
+     * closeGoal, zeros for other feet. goalRowSize(footCount) floats.
+     */
+    std::vector<float> episodeGoalRow(Model const& model,
+        Goal const& goal,
+        State const& state);
+
+    /**
+     * @brief The committed drive: PD targets and stiffness scale.
+     *
+     * The target of each actuated joint in joint order, then the factor
+     * on every joint's kp. driveRowSize(actuatedCount) floats.
+     */
+    std::vector<float> episodeDriveRow(Model const& model,
+        Controls const& controls,
+        float stiffnessScale);
+
+    /**
+     * @brief The character parameter block.
+     *
+     * Layout kEpisodeParameterVersion: height, total mass, gravity,
+     * effort, kpScale, kdScale, bodyCount, jointCount, then per body
+     * length and mass, then per joint strength, kp, kd, restAngle,
+     * minAngle and maxAngle. A later layout only appends, so a reader
+     * takes the prefix it knows and the format version stays.
+     */
+    std::vector<float> episodeParameters(Model const& model,
+        double height,
+        double effort);
 
     /**
      * @brief The state row of committed state i.
@@ -123,21 +197,25 @@ namespace synthanim
         std::vector<State> const& states);
 
     /**
-     * @brief Writes the episode, little-endian; false on an I/O error.
+     * @brief Writes a version 2 episode, little-endian; false on an I/O
+     * error.
      *
      * The file is the magic SAEP, then u32 version, dofs, contacts, state
-     * count, window count, rollout count and row size; the config and
-     * labels fields in declaration order; the state rows; per window a u32
-     * step and its row; per rollout its fields in declaration order. All
-     * floats are float32.
+     * count, window count, rollout count, row size, feet, actuated, goal
+     * row size and drive row size; the config and labels fields in
+     * declaration order; u32 parameter version, u32 parameter count and
+     * the parameters; per state its state, goal and drive rows; per
+     * window a u32 step and its three rows; per rollout its fields in
+     * declaration order. All floats are float32.
      */
     bool writeEpisode(std::string const& path, Episode const& episode);
 
     /**
-     * @brief Reads a file written by writeEpisode.
+     * @brief Reads a file written by writeEpisode, or a version 1 file.
      *
-     * False on an I/O error, a different magic or version, or a short
-     * file.
+     * Version 1 lacks the four header fields after the row size, the
+     * parameter block, and the goal and drive rows. False on an I/O
+     * error, a different magic, an unknown version, or a short file.
      */
     bool readEpisode(std::string const& path, Episode& episode);
 } // namespace synthanim

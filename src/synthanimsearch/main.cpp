@@ -627,6 +627,7 @@ namespace
     bool writeRecord(std::string const& path,
         Model const& model,
         Terrain const& terrain,
+        Goal const& goal,
         Options const& options,
         SamplerConfig const& config,
         double duration,
@@ -638,6 +639,11 @@ namespace
         Episode episode;
         episode.dofs = uint32_t(dofCount(model));
         episode.contacts = uint32_t(model.contactCount);
+        episode.feet = uint32_t(footCount(model));
+        episode.actuated = actuatedCount(model);
+        episode.parameterVersion = kEpisodeParameterVersion;
+        episode.parameters =
+            episodeParameters(model, kHeight, options.effort);
         EpisodeConfig& out = episode.config;
         out.seed = config.seed;
         out.effort = float(options.effort);
@@ -657,18 +663,37 @@ namespace
         episode.labels = episodeLabels(model, terrain, states);
 
         Push const* push = options.push ? &options.pushSpec : nullptr;
+        float const stiffness = float(effortTone(options.effort).kpScale);
+        auto drive = [&](std::size_t i)
+        {
+            Controls const committed = controls.empty()
+                ? restControls(model)
+                : controls[std::min(i, controls.size() - 1)];
+            return episodeDriveRow(model, committed, stiffness);
+        };
         for (std::size_t i = 0; i < states.size(); i += kRecordStride)
         {
             std::vector<float> const row =
                 episodeRow(model, terrain, states, controls, push, i);
+            std::vector<float> const goalRow =
+                episodeGoalRow(model, goal, states[i]);
+            std::vector<float> const driveRow = drive(i);
             episode.states.insert(episode.states.end(), row.begin(), row.end());
+            episode.goals.insert(episode.goals.end(),
+                goalRow.begin(),
+                goalRow.end());
+            episode.drives.insert(episode.drives.end(),
+                driveRow.begin(),
+                driveRow.end());
         }
         for (uint32_t step : windowSteps)
         {
             std::size_t const i =
                 std::min(std::size_t(step), states.size() - 1);
             episode.windows.push_back({ step,
-                episodeRow(model, terrain, states, controls, push, i) });
+                episodeRow(model, terrain, states, controls, push, i),
+                episodeGoalRow(model, goal, states[i]),
+                drive(i) });
         }
         episode.rollouts = std::move(rollouts);
         return writeEpisode(path, episode);
@@ -947,6 +972,7 @@ int main(int argc, char** argv)
             && !writeRecord(options.recordPath,
                 model,
                 terrain,
+                goal,
                 options,
                 config,
                 duration,

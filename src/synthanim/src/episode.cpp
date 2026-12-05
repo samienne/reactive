@@ -48,9 +48,14 @@ namespace synthanim
 
             void row(std::vector<float> const& values)
             {
-                for (float value : values)
+                span(values.data(), values.size());
+            }
+
+            void span(float const* values, std::size_t count)
+            {
+                for (std::size_t i = 0; i < count; ++i)
                 {
-                    f32(value);
+                    f32(values[i]);
                 }
             }
 
@@ -123,17 +128,21 @@ namespace synthanim
             std::vector<float> row(uint32_t size)
             {
                 std::vector<float> values;
-                if (std::size_t(size) * 4 > bytes_.size() - offset_)
+                append(values, size);
+                return values;
+            }
+
+            void append(std::vector<float>& values, uint32_t size)
+            {
+                if (!ok_ || std::size_t(size) * 4 > bytes_.size() - offset_)
                 {
                     ok_ = false;
-                    return values;
+                    return;
                 }
-                values.resize(size);
-                for (float& value : values)
+                for (uint32_t i = 0; i < size; ++i)
                 {
-                    value = f32();
+                    values.push_back(f32());
                 }
-                return values;
             }
 
         private:
@@ -186,6 +195,114 @@ namespace synthanim
     uint32_t rowSize(uint32_t dofs, uint32_t contacts)
     {
         return 1 + 2 * dofs + 2 * contacts + 1;
+    }
+
+    uint32_t goalRowSize(uint32_t feet)
+    {
+        return 2 + 3 * feet;
+    }
+
+    uint32_t driveRowSize(uint32_t actuated)
+    {
+        return actuated + 1;
+    }
+
+    uint32_t actuatedCount(Model const& model)
+    {
+        uint32_t count = 0;
+        for (int j = 0; j < model.jointCount; ++j)
+        {
+            if (isActuated(model.joints[std::size_t(j)]))
+            {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    std::vector<float> episodeGoalRow(Model const& model,
+        Goal const& goal,
+        State const& state)
+    {
+        int const feet = footCount(model);
+        double const rootX =
+            model.root == RootType::Floating ? state.q[0] : model.pinPoint.x;
+        std::vector<float> row;
+        row.reserve(goalRowSize(uint32_t(feet)));
+        row.push_back(float(goal.standHeight));
+        row.push_back(float(swingFoot(goal, state.time)));
+        for (int f = 0; f < feet; ++f)
+        {
+            if (f == goal.stepFoot)
+            {
+                row.push_back(1.0f);
+                row.push_back(float(goal.footGoalX - rootX));
+                row.push_back(float(goal.footGoalTime - state.time));
+            }
+            else if (f == goal.closeFoot)
+            {
+                row.push_back(1.0f);
+                row.push_back(float(goal.closeGoalX - rootX));
+                row.push_back(float(goal.closeGoalTime - state.time));
+            }
+            else
+            {
+                row.insert(row.end(), 3, 0.0f);
+            }
+        }
+        return row;
+    }
+
+    std::vector<float> episodeDriveRow(Model const& model,
+        Controls const& controls,
+        float stiffnessScale)
+    {
+        std::vector<float> row;
+        row.reserve(driveRowSize(actuatedCount(model)));
+        for (int j = 0; j < model.jointCount; ++j)
+        {
+            if (isActuated(model.joints[std::size_t(j)]))
+            {
+                row.push_back(float(controls.target[std::size_t(j)]));
+            }
+        }
+        row.push_back(stiffnessScale);
+        return row;
+    }
+
+    std::vector<float> episodeParameters(Model const& model,
+        double height,
+        double effort)
+    {
+        EffortTone const tone = effortTone(effort);
+        std::vector<float> block{ float(height),
+            float(totalMass(model)),
+            float(model.gravity),
+            float(effort),
+            float(tone.kpScale),
+            float(tone.kdScale),
+            float(model.bodyCount),
+            float(model.jointCount) };
+        for (int b = 0; b < model.bodyCount; ++b)
+        {
+            block.push_back(float(model.bones[std::size_t(b)].length));
+        }
+        for (int b = 0; b < model.bodyCount; ++b)
+        {
+            block.push_back(float(model.bones[std::size_t(b)].mass));
+        }
+        for (int j = 0; j < model.jointCount; ++j)
+        {
+            Joint const& joint = model.joints[std::size_t(j)];
+            block.insert(block.end(),
+                { float(joint.strength),
+                    float(joint.kp),
+                    float(joint.kd),
+                    float(joint.restAngle),
+                    float(joint.minAngle),
+                    float(joint.maxAngle) });
+        }
+        return block;
     }
 
     std::vector<float> episodeRow(Model const& model,
@@ -257,25 +374,52 @@ namespace synthanim
     bool writeEpisode(std::string const& path, Episode const& episode)
     {
         uint32_t const size = rowSize(episode.dofs, episode.contacts);
+        uint32_t const goalSize = goalRowSize(episode.feet);
+        uint32_t const driveSize = driveRowSize(episode.actuated);
+        std::size_t const count = episode.states.size() / size;
+        if (episode.goals.size() != count * goalSize
+            || episode.drives.size() != count * driveSize)
+        {
+            return false;
+        }
         Writer body;
         body.u32(kEpisodeVersion);
         body.u32(episode.dofs);
         body.u32(episode.contacts);
-        body.u32(uint32_t(episode.states.size() / size));
+        body.u32(uint32_t(count));
         body.u32(uint32_t(episode.windows.size()));
         body.u32(uint32_t(episode.rollouts.size()));
         body.u32(size);
+        body.u32(episode.feet);
+        body.u32(episode.actuated);
+        body.u32(goalSize);
+        body.u32(driveSize);
         writeConfig(body, episode.config);
         body.u32(episode.labels.recovered);
         body.u32(episode.labels.fell);
         body.f32(episode.labels.fallTime);
         body.f32(episode.labels.minMargin);
         body.f32(episode.labels.finalPitch);
-        body.row(episode.states);
+        body.u32(episode.parameterVersion);
+        body.u32(uint32_t(episode.parameters.size()));
+        body.row(episode.parameters);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            body.span(episode.states.data() + i * size, size);
+            body.span(episode.goals.data() + i * goalSize, goalSize);
+            body.span(episode.drives.data() + i * driveSize, driveSize);
+        }
         for (EpisodeWindow const& window : episode.windows)
         {
+            if (window.row.size() != size || window.goal.size() != goalSize
+                || window.drive.size() != driveSize)
+            {
+                return false;
+            }
             body.u32(window.step);
             body.row(window.row);
+            body.row(window.goal);
+            body.row(window.drive);
         }
         for (EpisodeRollout const& rollout : episode.rollouts)
         {
@@ -310,17 +454,33 @@ namespace synthanim
         }
         bytes.erase(bytes.begin(), bytes.begin() + sizeof kMagic);
         Reader in(std::move(bytes));
-        if (in.u32() != kEpisodeVersion)
+        Episode result;
+        result.version = in.u32();
+        if (result.version != 1 && result.version != kEpisodeVersion)
         {
             return false;
         }
-        Episode result;
+        bool const extended = result.version >= 2;
         result.dofs = in.u32();
         result.contacts = in.u32();
         uint32_t const stateCount = in.u32();
         uint32_t const windowCount = in.u32();
         uint32_t const rolloutCount = in.u32();
         uint32_t const size = in.u32();
+        uint32_t goalSize = 0;
+        uint32_t driveSize = 0;
+        if (extended)
+        {
+            result.feet = in.u32();
+            result.actuated = in.u32();
+            goalSize = in.u32();
+            driveSize = in.u32();
+            if (goalSize != goalRowSize(result.feet)
+                || driveSize != driveRowSize(result.actuated))
+            {
+                return false;
+            }
+        }
         if (!in.ok() || size != rowSize(result.dofs, result.contacts))
         {
             return false;
@@ -331,12 +491,30 @@ namespace synthanim
         result.labels.fallTime = in.f32();
         result.labels.minMargin = in.f32();
         result.labels.finalPitch = in.f32();
-        result.states = in.row(uint32_t(std::size_t(stateCount) * size));
+        if (extended)
+        {
+            result.parameterVersion = in.u32();
+            result.parameters = in.row(in.u32());
+        }
+        for (uint32_t i = 0; i < stateCount && in.ok(); ++i)
+        {
+            in.append(result.states, size);
+            if (extended)
+            {
+                in.append(result.goals, goalSize);
+                in.append(result.drives, driveSize);
+            }
+        }
         for (uint32_t w = 0; w < windowCount && in.ok(); ++w)
         {
             EpisodeWindow window;
             window.step = in.u32();
             window.row = in.row(size);
+            if (extended)
+            {
+                window.goal = in.row(goalSize);
+                window.drive = in.row(driveSize);
+            }
             result.windows.push_back(std::move(window));
         }
         for (uint32_t r = 0; r < rolloutCount && in.ok(); ++r)
