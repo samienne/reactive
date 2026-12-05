@@ -231,13 +231,10 @@ worst, and draws them as faint ghosts. It also renders headless shots.
 
 ### Step task defaults
 
-Step task defaults
+With the closing step, the defaults set by the search program came from
+comparing eight seeds:
 
-The `step` task moves the right heel 0.35 m forward by 1.4 s, then brings
-the left heel next to it by 2.3 s and holds still until 3.2 s. Its
-defaults, set by the search program, came from comparing eight seeds:
-
-- 256 samples per round instead of 128. More samples halved the number
+- 256 samples per round instead of 128, for `step` only. More samples halved the number
   of seeds whose search fails.
 - footGoal 1200 and closeGoal 800, slip 30.
 - goalLinear 0.02: a length, not a weight. It adds 0.02 times the heel's
