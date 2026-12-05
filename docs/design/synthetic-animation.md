@@ -279,6 +279,49 @@ The rollout log needs no new version for this: it already records the
 model's rest angles and gains and the cost weights. The trajectory file
 does not record the effort; a viewer only needs the geometry.
 
+### Disturbances
+
+`--push T,DURATION,FX[,BODY]` pushes one body's centre of mass (the
+torso by default) horizontally. The push acts on the committed motion
+only: each window's committed part is re-simulated with it, and the
+rollouts include it only from the first window that starts after its
+onset. The planner cannot foresee a push, and with 0.1 s windows it
+reacts about 0.1 s after the onset. `--curb H` puts a box of height H
+under the front half of the feet (H > 0) or the back half (H < 0).
+A slope is not built: the terrain is a flat floor plus boxes, and a
+sloped floor would change the rollout log, the trajectory header and
+the viewer.
+
+First measurement (stand task, seed 5, 3 s, 0.1 s push on the torso at
+1.0 s; weight 736 N). "Recovered" means not fallen and, at the end,
+root pitch below 0.15 rad with the heels still; the impulse is the
+largest that recovered, in N s and body weight times seconds:
+
+| effort | forward       | backward      |
+| ------ | ------------- | ------------- |
+| 0      | 25.0 (0.034)  | 19.3 (0.026)  |
+| 0.5    | 26.8 (0.036)  | 21.2 (0.029)  |
+| 1      | 29.6 (0.040)  | 22.1 (0.030)  |
+
+- Every recovery keeps the feet planted: mostly an ankle strategy (5 to
+  9 degrees of ankle motion) with a few degrees of hip and knee, while
+  the torso pitches 5 to 9 degrees and the pelvis travels 9 to 15 cm.
+  Above the threshold the search lifts the feet and staggers in the
+  push direction, gaining speed and pitch, and never settles; the
+  stand task has no term that rewards a recovery step, and its stance
+  terms charge any foot motion.
+- The fall term alone is a weak test: the staggering motions survive
+  3 s without a fall probe touching the ground up to two to four times
+  the impulses above.
+- Tension helps a little, most forward. Backward is weaker, as the
+  centre of mass sits near the heels.
+- The curb mostly fails, because the start settles with the rest
+  pose's PD targets, which on a 3 cm curb tips the body before the
+  search starts; a terrain-aware start pose is missing. At effort 0.5 a
+  1 cm curb under the heels stands, one under the toes staggers back.
+- One seed and a bisection to about 4 %; thresholds near a cliff
+  between planted and stepping are noisy.
+
 ## CPU and GPU
 
 Decision: CPU first.
