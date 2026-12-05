@@ -884,6 +884,54 @@ network for speech and emotion, then its coupling to effort and pain.
 5. Scene contacts (sitting, lying), footstep targets, video reference,
    the description language.
 
+### Characters (exploratory)
+
+Beyond stage 5; recorded so the earlier stages keep the interfaces it
+needs.
+
+Body and face come from one parametric model: a fixed topology and
+skeleton, with identity shapes (20-50 PCA directions) and the 52
+expression shapes added to a template. Joints are regressed from the
+shaped mesh. The same parameter vector sets segment lengths, masses and
+joint positions of the physics body, so it is the pose network's
+character parameters. A first version scripts MakeHuman (MPFB2 in
+Blender); later the PCA basis is fitted to samples of it. SMPL-X and
+FLAME are the reference models; their licences need checking before use.
+Skin, hair, eyes, teeth and textures are separate problems.
+
+Clothing is layered over the body:
+
+- Garments are authored once on the template. Each vertex binds to the
+  nearest body point plus a normal offset, so it follows any body shape
+  and copies the body's skinning weights. Outer layers bind to inner
+  ones with a minimum gap.
+- Skin-tight garments are only skinned; loose ones add spring bones;
+  free ones (capes, skirts) use cloth simulation on a coarse mesh. A
+  per-vertex weight mixes skinned and simulated.
+- The body is split into regions. A garment hides the regions it covers
+  opaquely, shrinks those under tight edges and keeps those under sheer
+  material, which draws as a transparent layer. A mask texture splits
+  partly sheer fabric. Replacement parts hide a region and bring their
+  own mesh on the same bones.
+- Garments carry physical properties into the character parameters:
+  mass, load and joint limits (a tight skirt limits stride).
+
+Soft tissue and tight clothing are baked the same way as motion. Offline,
+a coupled simulation (tetrahedral soft tissue with stiffness set by the
+fat and muscle parameters, cloth with a rest size, two-way contact) runs
+over body shapes, garment sizes, poses and motions. Small networks then
+predict, as coefficients of PCA bases:
+
+- a static fit from body shape, garment and pose;
+- dynamic jiggle from recent bone accelerations;
+- fabric strain, which blends wrinkle normal maps and switches authored
+  shapes such as button gaps.
+
+Training on a physics energy (stretch, bending, contact, inertia)
+instead of stored simulations is the alternative. High strain can feed
+a cost term in the search, so tight clothing restrains reach. Damped
+jiggle bones are the first step, then the static fit, then dynamics.
+
 ## What is new and what is not
 
 Not new: trajectory optimisation for characters, sampling-based control,
