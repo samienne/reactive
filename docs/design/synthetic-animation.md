@@ -131,6 +131,59 @@ Log every finished rollout, not only the winners: state, goal,
 attributes, targets, cost. Failed rollouts are what the value estimate
 learns from.
 
+#### First dataset: balance recovery under random pushes
+
+The first target is a stability (value) network: from a body state, did
+this planner recover? The labels must be objective, so they come from
+the committed motion, not from the cost.
+
+- Recording. `synthanimsearch --record FILE` writes one episode file:
+  the conditions (seed, effort, push, reaction delay, motor noise,
+  samples, rollout log version), the labels, a committed state row
+  every 10 ms, the state row at each search window's start, and one
+  24-byte record per sampled rollout (window, iteration, sample, fell
+  within the horizon, steps run, cost, smallest margin). A state row is
+  time, q, v, per contact an active flag and the normal force, and the
+  margin of stability. The labels: `hasRecovered` (strict: no fall and
+  at rest at the end), fell, the first fallen time, the smallest margin
+  and the final pitch. Layout: `episode.h`.
+- Trade-off. Every sampled rollout is kept (about 61 000 per 3 s
+  episode, 1.5 MB), but without its spline, so a rollout cannot be
+  replayed from the record; its start state is the window's row. The
+  rollout margin is the minimum over every tenth state, and with robust
+  evaluation it is the last realisation's. Full `.rlog` (about 100 MB)
+  and `.traj` files are kept only for a sampled fraction and for the
+  first failures, rerun with logging; reruns are bitwise identical, and
+  the runner checks that the labels agree.
+- Runner. `tools/synthanim/batch.py CONFIG --out DIR` draws each
+  episode's conditions from a generator seeded by the base seed and the
+  index, so the list is fixed and a killed run resumes: an episode
+  counts once its `done.json` exists, and an unfinished one is redone.
+  It pins a copy of the executable in `DIR/bin` on the first start,
+  runs it directly (`lw run` added about 6.6 s per call against a 15 s
+  episode), 16 threads, one episode at a time, and writes
+  `progress.log` and `summary.csv`. It stops at a time budget, an
+  episode count, or below 50 GB free disk.
+  `tools/synthanim/dataset.py DIR` prints the label balance and the
+  recovery rate by direction, effort and impulse.
+- Sampling. Stand task, 3 s; impulse uniform 6.3 to 33.6 N s (0.3 to
+  1.6 times the 21 N s forward threshold at effort 0.5) over 0.1 s on
+  the torso; forward or backward with equal odds; onset uniform 0.6 to
+  1.4 s; effort uniform 0 to 1; reaction delay 0.1 s, motor noise 0.1,
+  robust 1. The model has no separate pelvis body, so every push is on
+  the torso (body 0).
+- Samples. 128 against 256 on six pushes near the threshold: the labels
+  agree on five; 256 lowers the committed cost by 2 to 21% and doubles
+  the time (29 s against 15 s). The dataset uses 128, for twice the
+  episodes.
+- Smoke run (72 episodes in 20 minutes, killed and resumed once): 222
+  episodes an hour, 16 s each; 1.58 MB per episode, 116 MB with full
+  logs; 65% recovered (forward 33%, backward 84%). No episode fell:
+  every failure is `hasRecovered` false because the body was not yet at
+  rest at 3 s. So the label means "settled by 3 s", and a late onset
+  leaves only 1.5 s to settle; a longer duration or an earlier onset
+  window would make it closer to "kept its balance".
+
 ## Fit with the 3D system
 
 - The physics step is a pure function, `stepBody(state, controls, dt)`.
