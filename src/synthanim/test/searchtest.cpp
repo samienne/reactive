@@ -429,6 +429,53 @@ TEST(SynthanimSearch, committedCostCoversTheCommittedStates)
     EXPECT_GT(cost.total, 0.0);
 }
 
+TEST(SynthanimSearch, noisyReplayReachesTheCommittedStates)
+{
+    SmallSearch s;
+    Conditions conditions;
+    conditions.hasPush = true;
+    conditions.push = { 0, { 60.0, 0.0 }, s.start.time + 0.05, 0.05 };
+    conditions.motorNoise.scale = 0.1;
+    conditions.noiseSeed = 7;
+    RolloutPool pool(2);
+    Search search(s.model,
+        s.terrain,
+        s.goal,
+        s.weights,
+        s.config,
+        shiftedBestProposal,
+        pool,
+        nullptr);
+    search.setConditions(conditions);
+    search.run(s.start,
+        0.15,
+        [](IterationReport const&)
+        {
+        });
+
+    std::vector<State> const& states = search.committed();
+    std::vector<Controls> const& controls = search.committedControls();
+    ASSERT_GT(states.size(), 50u);
+    ASSERT_EQ(states.size() - 1, controls.size());
+    EXPECT_NE(0.0, s.start.time);
+    MotorNoiseState noise = startCommittedNoise(conditions);
+    State state = states.front();
+    for (std::size_t i = 0; i < controls.size(); ++i)
+    {
+        state = noisyStep(s.model,
+            s.terrain,
+            state,
+            controls[i],
+            0.001,
+            conditions.motorNoise,
+            noise,
+            nullptr,
+            &conditions.push);
+        ASSERT_EQ(0, std::memcmp(&state, &states[i + 1], sizeof(State)))
+            << "step " << i;
+    }
+}
+
 TEST(SynthanimSearch, resultDoesNotDependOnThreadCount)
 {
     SmallSearch s;
