@@ -184,6 +184,39 @@ the committed motion, not from the cost.
   leaves only 1.5 s to settle; a longer duration or an earlier onset
   window would make it closer to "kept its balance".
 
+#### First value network
+
+Trained in Python (PyTorch), evaluated in C++ by a hand-written MLP on
+Eigen, joined by a text weights file and a parity test. Not yet a cost
+term.
+
+- Target. P(the episode does not recover | state row), with the
+  episode's label on every committed row from the push onset on plus
+  the last row before it. The split into training and validation is
+  by episode, so correlated rows of one episode never straddle it.
+- Features, state only (no time since the push, so the net can be
+  queried on any search state): q without the root x, v, the contact
+  flags and normal forces, the margin (0 without support), a support
+  flag and the effort; 36 for the biped. They are computed from the
+  recorded state row by `valueFeatures` in C++ and by its mirror
+  `value_features` in `tools/synthanim/train_value.py`; the parity
+  fixture feeds raw rows, not features, to the C++ test, so it checks
+  the mirror as well as the forward pass.
+- Net. Inputs normalised by the training mean and standard deviation
+  (stored in the file), 2 x 64 tanh, a sigmoid output; BCE, Adam,
+  weight decay 1e-4, 200 epochs, the epoch with the lowest validation
+  loss kept. The baseline is a logistic fit on the margin and the
+  support flag alone.
+- Smoke data (72 episodes, 18 held out; 14 000 rows). Over all
+  validation rows the net has BCE 0.34, accuracy 0.86, AUC 0.96, the
+  margin baseline 0.41, 0.76 and 0.975; up to 0.5 s after the onset,
+  the net 0.40, 0.85, 0.89 and the baseline 0.45, 0.85, 0.87. The net
+  is overconfident in the middle bins. These numbers say only that the
+  pipeline runs: the label is "settled by 3 s", no episode fell, and 18
+  validation episodes is far too few to rank the two.
+- Inspection. `synthanimsearch --value NET --episode FILE` prints the
+  prediction and the margin along a recorded episode.
+
 ## Fit with the 3D system
 
 - The physics step is a pure function, `stepBody(state, controls, dt)`.

@@ -13,7 +13,7 @@ are in `readme.md`; project-wide conventions are in the top-level `docs/`.
   `random.h`, `stability.h` (margin of stability and per-run robustness
   metrics, not costs), `conditions.h` (push, reaction delay, motor
   noise, robust evaluation), `episode.h` (the compact recorded episode
-  for datasets).
+  for datasets), `valuenet.h` (the stability network's inference).
 - `src/` — one `.cpp` per header.
 - `test/` — the `synthanimtest` unit tests; `testmodels.*` holds the shared
   test models and helpers.
@@ -196,6 +196,23 @@ rollout state only when an observer is set, so recording does not
 change the search. The contact forces of a row come from re-stepping the
 committed state without motor noise. `--record` rejects `--seeds` above
 1. The batch runner is `tools/synthanim/batch.py`.
+
+## Value network (`valuenet.cpp`)
+
+`ValueNet` evaluates the MLP that `tools/synthanim/train_value.py`
+trains; the text format is in the `ValueNet` doxygen and is parsed
+both by `load` and by `read_net` in the script. `valueFeatures` and
+the script's `value_features` must stay identical: change both, then
+regenerate the parity fixture in `test/data/` (a 16 x 16 net) with
+
+    train_value.py DATASET --hidden 16,16 --parity-count 32
+        --out src/synthanim/test/data/valuenet_parity.net
+        --parity src/synthanim/test/data/valuenet_parity.txt
+
+The fixture stores raw rows and the float64 output of the exported
+file, so the test checks feature extraction and the forward pass to
+1e-5. `evaluate` writes mutable scratch: one instance per thread. The
+features drop q[0], which assumes a floating root.
 
 ## Trajectory file (`synthanimsearch --out`)
 
