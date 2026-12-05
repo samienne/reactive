@@ -843,6 +843,35 @@ Diffusion or flow matching is the upgrade if quality falls short. All of
 them read the same inputs, so generated data does not depend on the
 choice.
 
+### Face and eyes
+
+A layer over the body, not part of the search: facial expression is not
+a dynamics problem, so no cost term defines it.
+
+- Head and neck stay in the body network, driven by its gaze input.
+- Eyes are procedural first: saccades following the main sequence (peak
+  speed and duration against amplitude), eyes leading the head on large
+  shifts, the vestibulo-ocular reflex countering head motion from the
+  body output, smooth pursuit, drift, and blinks tied to saccades. It
+  needs two eye joints and an eyelid value, no face mesh and no data.
+- Breathing follows effort and exertion history. It moves chest and
+  shoulders, so it is a body network output (not yet in the output
+  table).
+- Expression is a separate face network: speech audio, emotion, effort,
+  pain and gaze events in, weights of a fixed blendshape set (the 52
+  ARKit-style shapes) out, about 0.5-2M parameters. Data comes from
+  performance capture, shape fitting on video and audio-driven lip sync,
+  not from the search. A fixed shape set serves every character, as the
+  single skeleton does.
+
+The layers couple both ways. The body gives the face effort, impacts,
+fatigue and breathing phase. A game-side attention system picks the gaze
+target, which both layers read. Speech can later drive gestures and nods
+as a body network input, like style.
+
+Order: procedural eyes with head turns, then breathing, then the face
+network for speech and emotion, then its coupling to effort and pain.
+
 ### Stages
 
 1. Planar biped: night datasets, value network in the search, recovery
