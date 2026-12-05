@@ -39,7 +39,7 @@ namespace
                 static_cast<float>(v.y));
     }
 
-    // A stepping state away from rest: hips, knees and ankles bent.
+    // A stepping state away from rest: hips, knees, ankles and toes bent.
     synthanim::State bentState()
     {
         synthanim::State state =
@@ -52,6 +52,8 @@ namespace
         state.q[6] = -0.3;
         state.q[7] = -0.2;
         state.q[8] = -0.1;
+        state.q[9] = 0.5;
+        state.q[10] = -0.2;
         return state;
     }
 } // anonymous namespace
@@ -116,14 +118,20 @@ TEST(AnimviewGlue, bonesFollowSimulatorKinematics)
         r3::BoneShape const& f = shape.bones[foot];
         ase::Vector2f const heel =
             xy(at(pose, foot, { 0.0f, -f.startWidth / 2 }));
-        ase::Vector2f const toe =
+        ase::Vector2f const ball =
             xy(at(pose, foot, { f.length, -f.endWidth / 2 }));
-        auto const contact = [&](int i)
+        int const toeBone = side == 0 ? animview::ToeL : animview::ToeR;
+        r3::BoneShape const& t = shape.bones[toeBone];
+        ase::Vector2f const tip =
+            xy(at(pose, toeBone, { t.length, -t.endWidth / 2 }));
+        auto const contact = [&](synthanim::FootContact point)
         {
+            int const i = synthanim::footContact(side, point);
             return toVector(synthanim::pointPosition(kin, model.contacts[i]));
         };
-        EXPECT_LT((heel - contact(2 * side)).norm(), 1e-4f);
-        EXPECT_LT((toe - contact(2 * side + 1)).norm(), 1e-3f);
+        EXPECT_LT((heel - contact(synthanim::kHeelContact)).norm(), 1e-4f);
+        EXPECT_LT((ball - contact(synthanim::kBallContact)).norm(), 1e-3f);
+        EXPECT_LT((tip - contact(synthanim::kToeTipContact)).norm(), 1e-3f);
     }
 
     ase::Vector2f const head = xy(at(

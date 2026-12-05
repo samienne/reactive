@@ -33,6 +33,13 @@ namespace synthanim
                     *input.noiseState,
                     model.jointCount,
                     input.dt);
+                for (int j = 0; j < model.jointCount; ++j)
+                {
+                    if (!isActuated(model.joints[j]))
+                    {
+                        noiseTorque[std::size_t(j)] = 0.0;
+                    }
+                }
             }
             state = step(model,
                 terrain,

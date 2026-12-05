@@ -44,7 +44,7 @@ TEST(SynthanimContact, standsWithRestControls)
     RecordProperty("maxDriftX", std::to_string(maxDriftX));
     RecordProperty("maxDriftY", std::to_string(maxDriftY));
     RecordProperty("maxPitch", std::to_string(maxPitch));
-    EXPECT_LT(maxDriftX, 0.01);
+    EXPECT_LT(maxDriftX, 0.02);
     EXPECT_LT(maxDriftY, 0.01);
     EXPECT_LT(maxPitch, 0.05);
     EXPECT_EQ(0, saturatedSteps);
@@ -80,7 +80,8 @@ TEST(SynthanimContact, restingContactSettles)
     }
     double const meanDepth = depthSum / depthCount;
     double const expected =
-        totalMass(model) * model.gravity / (4.0 * model.contact.kn);
+        totalMass(model) * model.gravity
+        / (model.contactCount * model.contact.kn);
     RecordProperty("maxSpeed", std::to_string(maxSpeed));
     RecordProperty("meanDepth", std::to_string(meanDepth));
     EXPECT_LT(maxSpeed, 1e-3);

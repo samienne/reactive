@@ -16,7 +16,7 @@ namespace animview
     /**
      * @brief Bone indices of the biped skeleton.
      *
-     * The first seven match synthanim::BipedBody.
+     * The first nine match synthanim::BipedBody.
      */
     enum BipedBone
     {
@@ -27,6 +27,8 @@ namespace animview
         ThighR,
         ShinR,
         FootR,
+        ToeL,
+        ToeR,
         Head,
         BoneCount,
     };
@@ -47,8 +49,9 @@ namespace animview
      * @brief The planar state as a 3D pose: sim x forward, y up; the left
      * limbs sit at -z and the right ones at +z.
      *
-     * Each foot spans heel to toe contact with its sole on the contact
-     * line, so a grounded foot rests on the floor. @p floor moves to y = 0.
+     * Each rear foot spans heel to ball contact and each toe ball to toe
+     * tip, with the sole on the contact line, so a grounded foot rests on
+     * the floor. @p floor moves to y = 0.
      */
     r3::Pose toPose(
             synthanim::Model const& model,

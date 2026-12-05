@@ -305,3 +305,60 @@ TEST(SynthanimDynamics, stepIsDeterministic)
     for (State const& result : results)
         EXPECT_EQ(0, std::memcmp(&reference, &result, sizeof(State)));
 }
+
+TEST(SynthanimDynamics, passiveStiffnessPullsToRestWithoutActuatorTorque)
+{
+    Model model = test::makeRodChain(2, 0.1, 0.2);
+    model.gravity = 0.0;
+    Joint& joint = model.joints[0];
+    joint.strength = 0.0;
+    joint.stiffness = 30.0;
+    joint.damping = 0.5;
+    Terrain const terrain = flatTerrain(-1.0e9);
+    State state{};
+    state.q[1] = 0.6;
+    StepInfo info;
+    for (int i = 0; i < 2000; ++i)
+    {
+        state = step(model, terrain, state, Controls{}, 1e-3, &info);
+        ASSERT_EQ(0.0, info.actuatorTorque[0]);
+    }
+    EXPECT_NEAR(0.0, state.q[1], 1e-3);
+}
+
+TEST(SynthanimDynamics, passiveStiffnessBalancesTorqueUntilTheLimit)
+{
+    Model model = test::makeRodChain(2, 0.1, 0.2);
+    model.gravity = 0.0;
+    model.limits = { 10000.0, 20.0 };
+    Joint& joint = model.joints[0];
+    joint.strength = 0.0;
+    joint.stiffness = 30.0;
+    joint.damping = 0.5;
+    joint.minAngle = -0.35;
+    joint.maxAngle = 1.05;
+    Terrain const terrain = flatTerrain(-1.0e9);
+
+    auto const settle = [&](double torque)
+    {
+        State state{};
+        JointTorques applied{};
+        applied[0] = torque;
+        for (int i = 0; i < 3000; ++i)
+        {
+            state = step(model,
+                terrain,
+                state,
+                Controls{},
+                1e-3,
+                nullptr,
+                nullptr,
+                &applied);
+        }
+        return state.q[1];
+    };
+    EXPECT_NEAR(0.5, settle(15.0), 1e-3);
+    double const atLimit = settle(60.0);
+    EXPECT_GT(atLimit, joint.maxAngle);
+    EXPECT_LT(atLimit, joint.maxAngle + 0.01);
+}

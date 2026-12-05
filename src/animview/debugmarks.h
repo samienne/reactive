@@ -28,11 +28,12 @@ namespace animview
             ase::Vector3f const& p);
 
     /**
-     * @brief The heel and toe of both feet that are at most @p tolerance
-     * above floorBelow(), left heel first.
+     * @brief The heel, ball and toe tip of both feet that are at most
+     * @p tolerance above floorBelow(), left heel first.
      *
-     * Heel and toe are the ends of the lower edge of each foot bone in the
-     * middle of its depth.
+     * Heel and ball are the ends of the lower edge of each rear foot bone
+     * in the middle of its depth, the toe tip the front end of that of
+     * the toe bone.
      */
     std::vector<ase::Vector3f> footContacts(
             r3::SkeletonShape const& shape,
@@ -43,7 +44,8 @@ namespace animview
     /**
      * @brief Marks for the centre of mass @p com, its plumb line to the
      * floor and the point below it, and the feet's contacts, each on the
-     * floor and joined when a foot touches at both ends.
+     * floor, and a line from a foot's rearmost to its foremost contact
+     * when it touches at two or more.
      *
      * The floor is floorBelow() of @p terrain.
      */

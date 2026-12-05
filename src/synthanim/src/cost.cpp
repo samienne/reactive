@@ -7,6 +7,14 @@
 
 namespace synthanim
 {
+    namespace
+    {
+        bool onRearFoot(int contact)
+        {
+            return contact % kFootContactCount != kToeTipContact;
+        }
+    } // namespace
+
     char const* termName(Term term)
     {
         switch (term)
@@ -55,7 +63,7 @@ namespace synthanim
 
     std::string validate(Model const& model, Goal const& goal)
     {
-        int const feet = model.contactCount / 2;
+        int const feet = footCount(model);
         if (goal.stepFoot < -1 || goal.stepFoot >= feet)
         {
             return "stepFoot is not a foot of the model";
@@ -163,6 +171,10 @@ namespace synthanim
         for (int j = 0; j < model_.jointCount; ++j)
         {
             Joint const& joint = model_.joints[j];
+            if (!isActuated(joint))
+            {
+                continue;
+            }
             double const load = info.actuatorTorque[j] / joint.strength;
             double const offset = state.q[rootDofs + j] - joint.restAngle;
             double const rate = (load - previousLoad_[j]) / dt;
@@ -247,7 +259,8 @@ namespace synthanim
         for (int c = 0; c < model_.contactCount; ++c)
         {
             ContactInfo const& contact = info.contacts[c];
-            if (c / 2 == swing || !contact.active)
+            if (footOfContact(c) == swing || !onRearFoot(c)
+                || !contact.active)
             {
                 continue;
             }
@@ -266,10 +279,12 @@ namespace synthanim
     {
         double rear = -1e9;
         double front = 1e9;
-        for (int foot = 0; foot < model_.contactCount / 2; ++foot)
+        for (int foot = 0; foot < footCount(model_); ++foot)
         {
-            BodyPoint const& heel = model_.contacts[2 * foot];
-            BodyPoint const& toe = model_.contacts[2 * foot + 1];
+            BodyPoint const& heel =
+                model_.contacts[footContact(foot, kHeelContact)];
+            BodyPoint const& toe =
+                model_.contacts[footContact(foot, kToeTipContact)];
             rear = std::max(rear, pointPosition(kin, heel).x);
             front = std::min(front, pointPosition(kin, toe).x);
         }
@@ -292,17 +307,19 @@ namespace synthanim
         int foot,
         double targetX) const
     {
-        Vec2 const heel = pointPosition(kin, model_.contacts[2 * foot]);
-        Vec2 const toe = pointPosition(kin, model_.contacts[2 * foot + 1]);
+        Vec2 const heel = pointPosition(kin,
+            model_.contacts[footContact(foot, kHeelContact)]);
+        Vec2 const ball = pointPosition(kin,
+            model_.contacts[footContact(foot, kBallContact)]);
         double const dx = heel.x - targetX;
         double const linear = weights_.goalLinear
             * (std::sqrt(dx * dx + 1e-6) - 1e-3);
         double const heelHeight =
             std::max(0.0, -queryTerrain(terrain_, heel).depth);
-        double const toeHeight =
-            std::max(0.0, -queryTerrain(terrain_, toe).depth);
+        double const ballHeight =
+            std::max(0.0, -queryTerrain(terrain_, ball).depth);
         return dx * dx + linear + heelHeight * heelHeight
-            + toeHeight * toeHeight;
+            + ballHeight * ballHeight;
     }
 
     void CostAccumulator::addStance(Kinematics const& kin,
@@ -313,7 +330,7 @@ namespace synthanim
         double motion = 0.0;
         for (int c = 0; c < model_.contactCount; ++c)
         {
-            if (c / 2 == swing)
+            if (footOfContact(c) == swing || !onRearFoot(c))
             {
                 continue;
             }
@@ -343,6 +360,10 @@ namespace synthanim
             Controls const& c = spline.knots[i + 1];
             for (int j = 0; j < model_.jointCount; ++j)
             {
+                if (!isActuated(model_.joints[j]))
+                {
+                    continue;
+                }
                 double const d = c.target[j] - 2.0 * b.target[j] + a.target[j];
                 sum += d * d;
             }

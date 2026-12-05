@@ -139,9 +139,9 @@ namespace animview
 
         std::string checkHeader(Header const& header)
         {
-            if (header.version != 2)
+            if (header.version != 3)
             {
-                return "not a synthanim trajectory version 2";
+                return "not a synthanim trajectory version 3";
             }
             if (!header.height || !header.mass)
             {

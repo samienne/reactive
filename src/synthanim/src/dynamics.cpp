@@ -342,6 +342,12 @@ namespace synthanim
             }
             baseMatrix(k, k) += dt * damping + dt2 * stiffness;
             baseForce(k) += stiffness * (bound - q - dt * vk) - damping * vk;
+            if (joint.stiffness != 0.0)
+            {
+                baseMatrix(k, k) += dt2 * joint.stiffness;
+                baseForce(k) +=
+                    joint.stiffness * (joint.restAngle - q - dt * vk);
+            }
 
             pdDiagonal[j] = dt * joint.kd + dt2 * joint.kp;
             pdForce[j] =

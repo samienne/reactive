@@ -28,11 +28,11 @@ namespace
     }
 
     std::string const header =
-        "# synthanim trajectory 2\n"
+        "# synthanim trajectory 3\n"
         "# model makeHumanBiped height 1.75 mass 75\n"
         "# root floating\n"
         "# dt 0.001\n"
-        "# dofs 9\n"
+        "# dofs 11\n"
         "# states 3\n"
         "# floor 0.5\n"
         "# boxes 1\n"
@@ -42,8 +42,8 @@ namespace
     std::string row(double time, double x = 0.1)
     {
         std::ostringstream s;
-        s << time << ' ' << x << " 0.9 0 0 0 0 0 0 0";
-        for (int k = 0; k < 9; ++k)
+        s << time << ' ' << x << " 0.9 0 0 0 0 0 0 0 0 0";
+        for (int k = 0; k < 11; ++k)
         {
             s << ' ' << k;
         }
@@ -86,8 +86,8 @@ TEST(AnimviewTrajFile, parsesHeaderAndRows)
     EXPECT_EQ(trajectory->states[2].time, 0.002);
     EXPECT_EQ(trajectory->states[2].q[0], 0.3);
     EXPECT_EQ(trajectory->states[1].q[1], 0.9);
-    EXPECT_EQ(trajectory->states[1].v[8], 8.0);
-    EXPECT_EQ(trajectory->model.bodyCount, 7);
+    EXPECT_EQ(trajectory->states[1].v[10], 10.0);
+    EXPECT_EQ(trajectory->model.bodyCount, 9);
     EXPECT_EQ(
             trajectory->model.bones[0].length,
             synthanim::makeHumanBiped(1.75, 75).bones[0].length);
@@ -153,12 +153,12 @@ TEST(AnimviewTrajFile, rejectsMalformedInput)
 {
     parseError("");
     parseError(header);
-    parseError(replace(header, "trajectory 2", "trajectory 1") + rows);
+    parseError(replace(header, "trajectory 3", "trajectory 2") + rows);
     parseError(replace(header, "makeHumanBiped", "makeArm") + rows);
     parseError(replace(header, "height 1.75", "height -1") + rows);
     parseError(replace(header, "# dt 0.001\n", "") + rows);
-    parseError(replace(header, "dofs 9", "dofs 8") + rows);
-    parseError(replace(header, "dofs 9", "dofs 99") + rows);
+    parseError(replace(header, "dofs 11", "dofs 10") + rows);
+    parseError(replace(header, "dofs 11", "dofs 99") + rows);
     parseError(replace(header, "states 3", "states 4") + rows);
     parseError(replace(header, "boxes 1", "boxes 2") + rows);
     parseError(replace(header, "box 1 0.5 2 0.7", "box 2 0.5 1 0.7") + rows);

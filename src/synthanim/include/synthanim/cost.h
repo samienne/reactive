@@ -14,16 +14,18 @@ namespace synthanim
     /**
      * @brief Weight of each cost term; a zero weight disables the term.
      *
-     * The stance terms cover the contact points of every foot but the
-     * swingFoot: stanceFlat charges their squared height above the
-     * terrain, stanceMotion their squared velocity, in contact or not.
-     * torqueRate charges the squared rate of change of each actuator
-     * torque over its strength, from a rollout's second step on.
+     * The stance terms cover the rear-foot contacts (heel and ball) of
+     * every foot but the swingFoot, so the toes bend freely:
+     * stanceFlat charges their squared height above the terrain,
+     * stanceMotion their squared velocity, in contact or not. effort,
+     * restPose, torqueRate and smoothness skip joints without an
+     * actuator. torqueRate charges the squared rate of change of each
+     * actuator torque over its strength, from a rollout's second step on.
      *
      * settle charges, from Goal::closeGoalTime on when there is a
      * closeFoot, the centre of mass's horizontal distance outside the
      * middle fifth of the span from the foremost heel to the rearmost
-     * toe, its horizontal velocity times kSettleTime and the root pitch
+     * toe tip, its horizontal velocity times kSettleTime and the root pitch
      * times kSettleLength, all squared, its weight rising linearly from
      * 0 over kSettleRamp.
      *
@@ -36,7 +38,8 @@ namespace synthanim
      * of the extrapolated centre of mass's margin to the edge of the
      * active contacts below kMarginThreshold, and kMarginOutside times the
      * squared margin when it is outside. contactMargin charges, for the
-     * active contacts of every foot but the swingFoot, the squared
+     * active rear-foot contacts of every foot but the swingFoot, the
+     * squared
      * shortfall of the normal force below kLiftForce times the body weight
      * as a fraction of it, plus the squared excess of tangent over mu
      * times normal force above kSlipRatio, over 1 - kSlipRatio.
@@ -84,8 +87,8 @@ namespace synthanim
      * @brief What the motion should achieve.
      *
      * standHeight is the desired centre-of-mass height. stepFoot selects
-     * the contact pair (2 * stepFoot heel, 2 * stepFoot + 1 toe) that
-     * should reach footGoalX from footGoalTime on; -1 for none.
+     * the foot whose heel should reach footGoalX, with heel and ball on
+     * the terrain, from footGoalTime on; -1 for none.
      *
      * closeFoot, when not -1, makes the closing step: that foot leaves
      * the stance terms at closeStartTime and its heel should reach

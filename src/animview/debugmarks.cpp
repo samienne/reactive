@@ -77,15 +77,40 @@ namespace animview
             return i < shape.bones.size() && i < pose.bones.size();
         }
 
+        // Heel, ball and toe tip: the ends of the rear foot's sole and the
+        // front end of the toe's.
+        std::vector<ase::Vector3f> solePoints(
+                r3::SkeletonShape const& shape,
+                r3::Pose const& pose,
+                int foot,
+                int toe)
+        {
+            if (!hasBone(shape, pose, foot))
+            {
+                return {};
+            }
+            Sole const rear = sole(shape.bones[foot], pose.bones[foot]);
+            std::vector<ase::Vector3f> points = { rear.heel, rear.toe };
+            if (hasBone(shape, pose, toe))
+            {
+                points.push_back(sole(shape.bones[toe], pose.bones[toe]).toe);
+            }
+            return points;
+        }
+
         std::vector<ase::Vector3f> soleContacts(
-                r3::BoneShape const& shape,
-                r3::BonePose const& pose,
+                r3::SkeletonShape const& shape,
+                r3::Pose const& pose,
+                int side,
                 std::vector<r3::Box> const& terrain,
                 float tolerance)
         {
-            Sole const s = sole(shape, pose);
             std::vector<ase::Vector3f> contacts;
-            for (ase::Vector3f const& p : { s.heel, s.toe })
+            for (ase::Vector3f const& p : solePoints(
+                        shape,
+                        pose,
+                        side == 0 ? FootL : FootR,
+                        side == 0 ? ToeL : ToeR))
             {
                 if (p.y() <= floorBelow(terrain, p) + tolerance)
                 {
@@ -124,17 +149,10 @@ namespace animview
             float tolerance)
     {
         std::vector<ase::Vector3f> contacts;
-        for (int foot : { FootL, FootR })
+        for (int side = 0; side < 2; ++side)
         {
-            if (!hasBone(shape, pose, foot))
-            {
-                continue;
-            }
-            std::vector<ase::Vector3f> const one = soleContacts(
-                    shape.bones[foot],
-                    pose.bones[foot],
-                    terrain,
-                    tolerance);
+            std::vector<ase::Vector3f> const one =
+                soleContacts(shape, pose, side, terrain, tolerance);
             contacts.insert(contacts.end(), one.begin(), one.end());
         }
         return contacts;
@@ -153,15 +171,12 @@ namespace animview
             point(below, floorWidth, comColor),
         };
 
-        for (int foot : { FootL, FootR })
+        for (int side = 0; side < 2; ++side)
         {
-            if (!hasBone(shape, pose, foot))
-            {
-                continue;
-            }
             std::vector<ase::Vector3f> const contacts = soleContacts(
-                    shape.bones[foot],
-                    pose.bones[foot],
+                    shape,
+                    pose,
+                    side,
                     terrain,
                     contactTolerance);
             for (ase::Vector3f const& p : contacts)
@@ -171,11 +186,11 @@ namespace animview
                             floorWidth,
                             contactColor));
             }
-            if (contacts.size() == 2)
+            if (contacts.size() >= 2)
             {
                 marks.push_back(line(
-                            onFloor(terrain, contacts[0]),
-                            onFloor(terrain, contacts[1]),
+                            onFloor(terrain, contacts.front()),
+                            onFloor(terrain, contacts.back()),
                             plumbWidth,
                             contactColor));
             }

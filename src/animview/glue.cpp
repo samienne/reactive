@@ -69,20 +69,21 @@ namespace animview
             return std::atan2(d.y, d.x);
         }
 
-        // The foot bone is tilted down by the angle of its taper so that
-        // its lower edge, not its axis, runs from heel to toe.
+        // A foot bone is tilted down by the angle of its taper so that its
+        // lower edge, not its axis, runs between its two contacts.
         r3::BonePose footPose(
                 synthanim::Model const& model,
                 synthanim::Kinematics const& kin,
                 r3::BoneShape const& shape,
-                int side,
+                int from,
+                int to,
                 float z,
                 double floor)
         {
-            synthanim::BodyPoint const heel = model.contacts[2 * side];
-            synthanim::BodyPoint const toe = model.contacts[2 * side + 1];
-            synthanim::Vec2 const h = synthanim::pointPosition(kin, heel);
-            synthanim::Vec2 const t = synthanim::pointPosition(kin, toe);
+            synthanim::Vec2 const h =
+                synthanim::pointPosition(kin, model.contacts[from]);
+            synthanim::Vec2 const t =
+                synthanim::pointPosition(kin, model.contacts[to]);
             double const sole = std::atan2(t.y - h.y, t.x - h.x);
             double const taper = std::atan2(
                     0.5 * (shape.startWidth - shape.endWidth),
@@ -100,9 +101,16 @@ namespace animview
     r3::SkeletonShape bipedShape(synthanim::Model const& model)
     {
         auto const& bones = model.bones;
-        double const footLength = std::hypot(
-                model.contacts[1].local.x - model.contacts[0].local.x,
-                model.contacts[1].local.y - model.contacts[0].local.y);
+        synthanim::Vec2 const heel =
+            model.contacts[synthanim::kHeelContact].local;
+        synthanim::Vec2 const ball =
+            model.contacts[synthanim::kBallContact].local;
+        synthanim::Vec2 const tip =
+            model.contacts[synthanim::kToeTipContact].local;
+        double const rearLength = std::hypot(ball.x - heel.x, ball.y - heel.y);
+        double const toeLength = std::hypot(tip.x, tip.y);
+        double const footLength = rearLength + toeLength;
+        double const ballWidth = 0.30 - 0.10 * rearLength / footLength;
 
         r3::SkeletonShape shape;
         shape.bones.resize(BoneCount);
@@ -135,10 +143,16 @@ namespace animview
                     0.23,
                     color);
             shape.bones[thigh + 2] = boneShape(
-                    footLength,
-                    0.30,
-                    0.20,
-                    0.34,
+                    rearLength,
+                    0.30 * footLength / rearLength,
+                    ballWidth * footLength / rearLength,
+                    0.34 * footLength / rearLength,
+                    color);
+            shape.bones[side == 0 ? ToeL : ToeR] = boneShape(
+                    toeLength,
+                    ballWidth * footLength / toeLength,
+                    0.20 * footLength / toeLength,
+                    0.34 * footLength / toeLength,
                     color);
         }
         return shape;
@@ -191,7 +205,19 @@ namespace animview
                         model,
                         kin,
                         shape.bones[thigh + 2],
-                        side,
+                        synthanim::footContact(side, synthanim::kHeelContact),
+                        synthanim::footContact(side, synthanim::kBallContact),
+                        z,
+                        floor);
+                int const toe = side == 0 ? ToeL : ToeR;
+                pose.bones[toe] = footPose(
+                        model,
+                        kin,
+                        shape.bones[toe],
+                        synthanim::footContact(side, synthanim::kBallContact),
+                        synthanim::footContact(
+                            side,
+                            synthanim::kToeTipContact),
                         z,
                         floor);
             }

@@ -11,7 +11,7 @@ namespace synthanim
     namespace
     {
         constexpr char kMagic[4] = { 'S', 'Y', 'N', 'A' };
-        constexpr uint32_t kVersion = 7;
+        constexpr uint32_t kVersion = 8;
         constexpr uint32_t kByteOrder = 0x01020304u;
         constexpr uint32_t kModelTag = 1;
         constexpr uint32_t kGoalTag = 2;
@@ -132,6 +132,7 @@ namespace synthanim
             a(joint.kp);
             a(joint.kd);
             a(joint.damping);
+            a(joint.stiffness);
         }
 
         template <class A>

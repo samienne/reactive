@@ -339,8 +339,10 @@ namespace
                 BodyPoint const& point = s.model.contacts[contact];
                 return pointPosition(s.model, state, point).x;
             };
-            double const rear = std::max(x(0), x(2));
-            double const front = std::min(x(1), x(3));
+            double const rear = std::max(x(footContact(0, kHeelContact)),
+                x(footContact(1, kHeelContact)));
+            double const front = std::min(x(footContact(0, kToeTipContact)),
+                x(footContact(1, kToeTipContact)));
             double const inset = 0.4 * (front - rear);
             double const comX = centerOfMass(s.model, state).x;
             return comX - std::clamp(comX, rear + inset, front - inset);
@@ -728,7 +730,7 @@ TEST(SynthanimLog, headerRecordsTheLayout)
     std::remove(path.c_str());
 
     RolloutLogHeader const& header = contents.header;
-    EXPECT_EQ(7u, header.version);
+    EXPECT_EQ(8u, header.version);
     EXPECT_EQ(0x01020304u, header.byteOrder);
     EXPECT_EQ(uint32_t(kMaxBodies), header.maxBodies);
     EXPECT_EQ(uint32_t(kMaxJoints), header.maxJoints);

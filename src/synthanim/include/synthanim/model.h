@@ -70,9 +70,10 @@ namespace synthanim
     /**
      * @brief A revolute joint; joint j moves body j + 1.
      *
-     * Angles in radians, strength in N m (the largest PD torque), kp in
-     * N m/rad, kd and damping in N m s/rad. Passive damping is not limited
-     * by strength.
+     * Angles in radians, strength in N m (the largest PD torque), kp and
+     * stiffness in N m/rad, kd and damping in N m s/rad. The passive
+     * stiffness pulls toward restAngle; it and the passive damping are not
+     * limited by strength. A joint of zero strength has no actuator.
      */
     struct Joint
     {
@@ -86,7 +87,13 @@ namespace synthanim
         double kp;
         double kd;
         double damping;
+        double stiffness;
     };
+
+    /**
+     * @brief Whether the joint has an actuator (a nonzero strength).
+     */
+    bool isActuated(Joint const& joint);
 
     /**
      * @brief A point fixed to a body, in that body's frame.
@@ -173,7 +180,9 @@ namespace synthanim
         kFootL,
         kThighR,
         kShinR,
-        kFootR
+        kFootR,
+        kToeL,
+        kToeR
     };
 
     /**
@@ -186,8 +195,44 @@ namespace synthanim
         kAnkleL,
         kHipR,
         kKneeR,
-        kAnkleR
+        kAnkleR,
+        kMtpL,
+        kMtpR
     };
+
+    /**
+     * @brief Contacts of each foot, in this order from contact 3 f.
+     *
+     * The heel and the ball are on the rear foot, the toe tip on the toe.
+     */
+    enum FootContact
+    {
+        kHeelContact = 0,
+        kBallContact,
+        kToeTipContact,
+        kFootContactCount
+    };
+
+    /**
+     * @brief Index of the contact @p point of foot @p foot.
+     */
+    constexpr int footContact(int foot, FootContact point)
+    {
+        return kFootContactCount * foot + point;
+    }
+
+    /**
+     * @brief The foot that contact @p contact belongs to.
+     */
+    constexpr int footOfContact(int contact)
+    {
+        return contact / kFootContactCount;
+    }
+
+    /**
+     * @brief Number of feet: the contacts in groups of kFootContactCount.
+     */
+    int footCount(Model const& model);
 
     /**
      * @brief Number of generalised coordinates.
@@ -202,13 +247,17 @@ namespace synthanim
     int rootDofCount(Model const& model);
 
     /**
-     * @brief A 7-body planar human: torso (head, arms and trunk), and per
-     * side thigh, shin and foot.
+     * @brief A 9-body planar human: torso (head, arms and trunk), and per
+     * side thigh, shin, rear foot and toes.
      *
-     * Contacts are heel and toe of the left foot, then of the right foot.
-     * Fall probes are the pelvis, the head and both knees. Hip flexion is
-     * positive, the knee flexes negative and ankle dorsiflexion is
-     * positive.
+     * The toes hinge on the rear foot at the ball (the
+     * metatarsophalangeal joint), which is passive: a spring toward 0 with
+     * no actuator. The toe bodies and joints come after the legs, so the
+     * leg indices are those of a foot without toes. Contacts are heel,
+     * ball and toe tip of the left foot, then of the right foot. Fall
+     * probes are the pelvis, the head and both knees. Hip flexion is
+     * positive, the knee flexes negative, and ankle and toe dorsiflexion
+     * are positive.
      *
      * @param height Standing height in metres.
      * @param mass Total mass in kg.

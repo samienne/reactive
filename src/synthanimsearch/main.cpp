@@ -297,8 +297,14 @@ namespace
         Terrain terrain = flatTerrain();
         State const rest = restState(model, terrain);
         double const middle = 0.5
-            * (pointPosition(model, rest, model.contacts[0]).x
-                + pointPosition(model, rest, model.contacts[1]).x);
+            * (pointPosition(model,
+                   rest,
+                   model.contacts[footContact(0, kHeelContact)])
+                      .x
+                + pointPosition(model,
+                    rest,
+                    model.contacts[footContact(0, kToeTipContact)])
+                      .x);
         terrain.boxCount = 1;
         if (height > 0.0)
         {
@@ -363,7 +369,7 @@ namespace
         std::size_t count)
     {
         bool const floating = model.root == RootType::Floating;
-        out << "# synthanim trajectory 2\n"
+        out << "# synthanim trajectory 3\n"
             << "# model makeHumanBiped height " << kHeight << " mass " << kMass
             << "\n"
             << "# root " << (floating ? "floating" : "pinned") << "\n"
@@ -505,8 +511,10 @@ namespace
             State const& state = states[i];
             Kinematics const kin = computeKinematics(model, state);
             Vec2 const com = centerOfMass(model, kin);
-            Vec2 const heelL = pointPosition(kin, model.contacts[0]);
-            Vec2 const heelR = pointPosition(kin, model.contacts[2]);
+            Vec2 const heelL = pointPosition(kin,
+                model.contacts[footContact(0, kHeelContact)]);
+            Vec2 const heelR = pointPosition(kin,
+                model.contacts[footContact(1, kHeelContact)]);
             std::printf(
                 "%6.2f %8.4f %7.4f %7.4f %7.4f  (%7.4f,%7.4f) "
                 "(%7.4f,%7.4f)\n",
@@ -527,7 +535,9 @@ namespace
             fell ? "yes" : "no",
             minPelvis,
             maxPitch);
-        char const* names[] = { "heelL", "toeL", "heelR", "toeR" };
+        char const* names[] = {
+            "heelL", "ballL", "toeL", "heelR", "ballR", "toeR"
+        };
         for (int c = 0; c < model.contactCount; ++c)
         {
             Vec2 const p = pointPosition(kin, model.contacts[c]);
@@ -536,7 +546,8 @@ namespace
         if (goal.stepFoot >= 0)
         {
             Vec2 const heel =
-                pointPosition(kin, model.contacts[2 * goal.stepFoot]);
+                pointPosition(kin,
+                    model.contacts[footContact(goal.stepFoot, kHeelContact)]);
             std::printf("step goal: heel x %.4f target %.4f (error %.4f m)\n",
                 heel.x,
                 goal.footGoalX,
@@ -545,7 +556,9 @@ namespace
         if (goal.closeFoot >= 0)
         {
             Vec2 const heel =
-                pointPosition(kin, model.contacts[2 * goal.closeFoot]);
+                pointPosition(kin,
+                    model.contacts[footContact(goal.closeFoot,
+                        kHeelContact)]);
             std::printf("close goal: heel x %.4f target %.4f (error %.4f m)\n",
                 heel.x,
                 goal.closeGoalX,
@@ -607,7 +620,11 @@ int main(int argc, char** argv)
         duration = 2.4;
         goal.stepFoot = 1;
         goal.footGoalX =
-            pointPosition(model, start, model.contacts[2]).x + 0.35;
+            pointPosition(model,
+                start,
+                model.contacts[footContact(1, kHeelContact)])
+                .x
+            + 0.35;
         goal.footGoalTime = 1.4;
         weights.footGoal = 200.0;
         weights.comVelocity = 1.0;
@@ -651,6 +668,13 @@ int main(int argc, char** argv)
     config.samples = options.samples > 0 ? options.samples : samples;
     config.iterations = options.iterations;
     config.sigma = SamplerConfig::uniformSigma(options.sigma);
+    for (int j = 0; j < model.jointCount; ++j)
+    {
+        if (!isActuated(model.joints[j]))
+        {
+            config.sigma[std::size_t(j)] = 0.0;
+        }
+    }
     if (!options.sigmaScales.empty())
     {
         config.sigmaScaleCount = int(options.sigmaScales.size());

@@ -1,6 +1,6 @@
 # synthanim — agent notes
 
-*Last verified against `3404e1f8` plus uncommitted work (2026-12-04).*
+*Last verified against `361709fb` plus uncommitted work (2026-12-05).*
 
 Planar biped simulation and a sampling search over joint controls. Concepts
 are in `readme.md`; project-wide conventions are in the top-level `docs/`.
@@ -37,6 +37,15 @@ purpose instead of using btl, so that the library stays independent.
   strengths, passive damping, contact and limit parameters are **unverified
   tuning values** chosen to make the stand and step tasks work, not measured
   data.
+- Each foot is a rear foot (heel to ball, 73% of the foot's length) and a
+  toe segment hinged at the ball. The toe joint (`kMtpL`, `kMtpR`) has
+  no actuator (zero strength, `isActuated` false): a passive spring
+  `Joint::stiffness` toward 0 and damping, limits -0.35 to 1.05 rad. The
+  toe bodies and joints come after both legs, so the leg indices did not
+  move. The toes take 20% of the foot mass; the rear foot's centre of
+  mass and inertia are set so that the straight foot keeps the old
+  foot's. `synthanimsearch` zeroes the sampling sigma of passive joints,
+  and the cost and the motor noise skip them.
 - `effortTone` blends the biped's rest pose, PD gain scales and effort
   cost scale from relaxed (0) to tense (1); `applyEffort` writes it into a
   `makeHumanBiped` model. `kDefaultEffort` (0.25) reproduces the model
@@ -99,14 +108,16 @@ purpose instead of using btl, so that the library stays independent.
   improve on the rest pose for the stand task (every perturbation was too
   large) and gave a jerky step; mixing `1, 0.3, 0.1` fixed both.
 - Cost terms that shape the step (`cost.cpp`): the stance terms sum over the
-  contacts of every foot but `swingFoot(goal, time)` (contacts pair up per
-  foot: `2f` heel, `2f + 1` toe). Without a `Goal::closeFoot` that is always
-  the step foot; with one, the closing step hands the swing to the close
-  foot at `closeStartTime` (the step foot becomes a stance foot) and to no
-  foot from `closeGoalTime`, when `closeGoal` starts charging the close
-  heel's distance from `closeGoalX` and its heel and toe heights, as
+  rear-foot contacts (heel and ball; the toe tip is left free to bend) of
+  every foot but `swingFoot(goal, time)` (three contacts per foot,
+  `footContact(f, point)`: `3f` heel, `3f + 1` ball, `3f + 2` toe tip).
+  Without a `Goal::closeFoot` that is always the step foot; with one, the
+  closing step hands the swing to the close foot at `closeStartTime` (the
+  step foot becomes a stance foot) and to no foot from `closeGoalTime`,
+  when `closeGoal` starts charging the close
+  heel's distance from `closeGoalX` and its heel and ball heights, as
   `footGoal` does for the step foot. `stanceFlat` uses the height above
-  the terrain so a lifted heel or toe pays; `stanceMotion` uses the full
+  the terrain so a lifted heel or ball pays; `stanceMotion` uses the full
   point velocity, in contact or not, because a hop leaves contact and
   escapes `slip`.
   `torqueRate` charges the per-step change of `torque / strength`; the
@@ -120,7 +131,8 @@ purpose instead of using btl, so that the library stays independent.
   `settle` (closing step only) charges the end of the motion to come to
   rest, with a weight rising linearly from 0 at `closeGoalTime` to full
   after `kSettleRamp`: the centre of mass's horizontal distance outside
-  the middle fifth of the span from the foremost heel to the rearmost toe,
+  the middle fifth of the span from the foremost heel to the rearmost toe
+  tip,
   its horizontal velocity and the root pitch, scaled to lengths by
   `kSettleTime` and `kSettleLength`, all in its own `settle` term.
   Without it the step task could end with the centre of mass still
@@ -132,8 +144,8 @@ purpose instead of using btl, so that the library stays independent.
   extrapolated centre of mass `x + vx / w0`, `w0 = sqrt(g / l)`, to the
   nearer edge of the active contacts. It is charged only while no foot
   swings, since a step necessarily carries it out of the stance foot.
-  `contactMargin` charges stance contacts near lift-off or near the
-  friction cone's edge. `Search::committedControls` keeps the controls
+  `contactMargin` charges rear-foot stance contacts near lift-off or near
+  the friction cone's edge. `Search::committedControls` keeps the controls
   of every committed step so that `bumpTest` can replay the plan with a
   push and no re-planning, which measures what the PD stiffness alone
   absorbs.
@@ -154,7 +166,7 @@ purpose instead of using btl, so that the library stays independent.
 ## Rollout log (`rolloutlog.cpp`)
 
 Binary, host byte order. The file starts with `SYNA`, then thirteen u32
-header fields in `RolloutLogHeader` order (version 7, byte-order mark
+header fields in `RolloutLogHeader` order (version 8, byte-order mark
 `0x01020304`, the `kMax*` constants, the term count and the encoded size of
 each record type). Then records follow, each a u32 tag (1 model, 2 goal,
 3 rollout), a u32 payload size and the payload. A payload is the record's
@@ -174,15 +186,15 @@ per window). `steps` is the horizon, `stepsRun` what was simulated.
 Text, one state per line after a header of `# key value...` lines:
 
 ```
-# synthanim trajectory 2
+# synthanim trajectory 3
 # model makeHumanBiped height 1.75 mass 75
 # root floating
 # gravity 9.81
 # dt 0.001
-# dofs 9
+# dofs 11
 # states 3201
-# bodies torso thighL shinL footL thighR shinR footR
-# joints hipL kneeL ankleL hipR kneeR ankleR
+# bodies torso thighL shinL footL thighR shinR footR toeL toeR
+# joints hipL kneeL ankleL hipR kneeR ankleR mtpL mtpR
 # floor 0
 # boxes 0
 # contact kn 100000 cn 2000 mu 0.9 slip 0.005

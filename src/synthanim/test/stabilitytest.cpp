@@ -124,3 +124,35 @@ TEST(StabilityTest, MarginTermIsFreeWhenOff)
     EXPECT_GE(on.terms().value[std::size_t(Term::StabilityMargin)], 0.0);
     EXPECT_GE(on.terms().value[std::size_t(Term::ContactMargin)], 0.0);
 }
+
+TEST(StabilityTest, HeelOffSupportRunsFromBallToToeTip)
+{
+    Model const model = makeHumanBiped();
+    Terrain const terrain = flatTerrain();
+    State state = restState(model, terrain);
+    int const rootDofs = rootDofCount(model);
+    double const lift = 0.4;
+    for (int side = 0; side < 2; ++side)
+    {
+        state.q[rootDofs + (side == 0 ? kAnkleL : kAnkleR)] -= lift;
+        state.q[rootDofs + (side == 0 ? kMtpL : kMtpR)] = lift;
+    }
+    Kinematics const kin = computeKinematics(model, state);
+    auto const at = [&](FootContact point)
+    {
+        return pointPosition(kin, model.contacts[footContact(0, point)]);
+    };
+    Vec2 const heel = at(kHeelContact);
+    Vec2 const ball = at(kBallContact);
+    Vec2 const tip = at(kToeTipContact);
+    ASSERT_GT(heel.y, ball.y + 0.05);
+    ASSERT_NEAR(ball.y, tip.y, 1e-9);
+
+    // Move the body so that ball and toe tip just touch the floor.
+    state.q[1] -= ball.y;
+    Support const support =
+        supportOf(model, terrain, computeKinematics(model, state), 1e-6);
+    ASSERT_FALSE(support.empty);
+    EXPECT_NEAR(ball.x, support.lo, 1e-9);
+    EXPECT_NEAR(tip.x, support.hi, 1e-9);
+}

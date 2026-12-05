@@ -39,15 +39,16 @@ namespace
     }
 } // anonymous namespace
 
-TEST(AnimviewDebugMarks, restingFeetTouchAtHeelAndToe)
+TEST(AnimviewDebugMarks, restingFeetTouchAtHeelBallAndToe)
 {
     r3::SkeletonShape const shape = animview::bipedShape(model);
     std::vector<ase::Vector3f> const contacts =
         animview::footContacts(shape, restPose(), {});
-    ASSERT_EQ(contacts.size(), 4u);
+    ASSERT_EQ(contacts.size(), 6u);
     EXPECT_LT(contacts[0].z(), 0.0f);
     EXPECT_LT(contacts[0].x(), contacts[1].x());
-    EXPECT_GT(contacts[2].z(), 0.0f);
+    EXPECT_LT(contacts[1].x(), contacts[2].x());
+    EXPECT_GT(contacts[3].z(), 0.0f);
     for (ase::Vector3f const& p : contacts)
     {
         EXPECT_NEAR(p.y(), 0.0f, 0.01f);
@@ -60,20 +61,25 @@ TEST(AnimviewDebugMarks, contactNeedsTheSoleWithinTolerance)
     r3::Pose const pose = restPose();
     EXPECT_EQ(
             animview::footContacts(shape, lifted(pose, 0.015f), {}).size(),
-            4u);
+            6u);
     EXPECT_TRUE(animview::footContacts(shape, lifted(pose, 0.03f), {}).empty());
     EXPECT_TRUE(animview::footContacts(shape, lifted(pose, 0.015f), {}, 0.01f)
             .empty());
     EXPECT_EQ(
             animview::footContacts(shape, lifted(pose, -0.1f), {}).size(),
-            4u);
+            6u);
 
     r3::Pose oneFoot = pose;
     oneFoot.bones[animview::FootR].origin.y() += 0.2f;
+    oneFoot.bones[animview::ToeR].origin.y() += 0.2f;
     std::vector<ase::Vector3f> const left =
         animview::footContacts(shape, oneFoot, {});
-    ASSERT_EQ(left.size(), 2u);
-    EXPECT_LT(left[1].z(), 0.0f);
+    ASSERT_EQ(left.size(), 3u);
+    EXPECT_LT(left[2].z(), 0.0f);
+
+    r3::Pose heelOff = pose;
+    heelOff.bones[animview::FootR].origin.y() += 0.2f;
+    EXPECT_EQ(animview::footContacts(shape, heelOff, {}).size(), 4u);
 
     EXPECT_TRUE(animview::footContacts(shape, r3::Pose(), {}).empty());
 }
@@ -85,7 +91,7 @@ TEST(AnimviewDebugMarks, marksCentreOfMassAndContactsOnTheFloor)
 
     std::vector<r3::Mark> const resting =
         animview::debugMarks(shape, restPose(), com, {});
-    ASSERT_EQ(resting.size(), 3u + 2u * 3u);
+    ASSERT_EQ(resting.size(), 3u + 2u * 4u);
     EXPECT_EQ(resting[0].a, com);
     EXPECT_EQ(resting[1].b, ase::Vector3f(0.1f, 0.0f, 0.0f));
     EXPECT_EQ(resting[2].a, ase::Vector3f(0.1f, 0.0f, 0.0f));
@@ -123,12 +129,12 @@ TEST(AnimviewDebugMarks, floorIsTheTopOfABoxUnderThePoint)
     under.center = ase::Vector3f(0.0f, 0.15f, 0.0f);
     r3::Pose const onBox = lifted(restPose(), 0.3f);
     EXPECT_TRUE(animview::footContacts(shape, onBox, {}).empty());
-    EXPECT_EQ(animview::footContacts(shape, onBox, { under }).size(), 4u);
+    EXPECT_EQ(animview::footContacts(shape, onBox, { under }).size(), 6u);
 
     ase::Vector3f const com(0.1f, 1.25f, 0.0f);
     std::vector<r3::Mark> const marks =
         animview::debugMarks(shape, onBox, com, { under });
-    ASSERT_EQ(marks.size(), 3u + 2u * 3u);
+    ASSERT_EQ(marks.size(), 3u + 2u * 4u);
     EXPECT_FLOAT_EQ(marks[1].b.y(), 0.3f);
     EXPECT_FLOAT_EQ(marks[3].a.y(), 0.3f);
 }

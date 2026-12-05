@@ -8,6 +8,9 @@ namespace synthanim
 {
     namespace
     {
+        constexpr double kToeStiffness = 30.0;
+        constexpr double kToeDamping = 0.5;
+
         void copyName(char (&out)[16], char const* name)
         {
             for (std::size_t i = 0; name[i] && i + 1 < sizeof(out); ++i)
@@ -59,6 +62,16 @@ namespace synthanim
         }
     } // namespace
 
+    bool isActuated(Joint const& joint)
+    {
+        return joint.strength > 0.0;
+    }
+
+    int footCount(Model const& model)
+    {
+        return model.contactCount / kFootContactCount;
+    }
+
     int dofCount(Model const& model)
     {
         return rootDofCount(model) + model.jointCount;
@@ -77,13 +90,32 @@ namespace synthanim
         double const footLength = 0.152 * height;
         double const ankleHeight = 0.039 * height;
         double const heelBack = 0.0286 * height;
+        double const footMass = 0.0145 * mass;
         Vec2 const footCom = { 0.04 * height, -0.023 * height };
         Vec2 const down = { 0.0, -1.0 };
 
+        // The toes split off the foot without moving its centre of mass or
+        // changing its inertia while the toe joint is straight.
+        double const toeLength = 0.27 * footLength;
+        Vec2 const ball = { footLength - heelBack - toeLength, -ankleHeight };
+        double const toeMass = 0.2 * footMass;
+        double const rearMass = footMass - toeMass;
+        Vec2 const toeCom = { 0.5 * toeLength, 0.006 * height };
+        Vec2 const toeComInFoot = ball + toeCom;
+        Vec2 const rearCom =
+            (1.0 / rearMass) * (footMass * footCom - toeMass * toeComInFoot);
+        double const footInertia =
+            footMass * std::pow(0.475 * footLength, 2);
+        double const toeInertia = toeMass * std::pow(0.29 * toeLength, 2);
+        Vec2 const toeArm = toeComInFoot - footCom;
+        Vec2 const rearArm = rearCom - footCom;
+        double const rearInertia = footInertia - toeInertia
+            - toeMass * dot(toeArm, toeArm) - rearMass * dot(rearArm, rearArm);
+
         Model model{};
         model.root = RootType::Floating;
-        model.bodyCount = 7;
-        model.jointCount = 6;
+        model.bodyCount = 9;
+        model.jointCount = 8;
         model.bones[kTorso] = makeBone("torso",
             torsoLength,
             { 0.0, 1.0 },
@@ -109,13 +141,23 @@ namespace synthanim
                 0.433,
                 {},
                 0.302);
-            model.bones[thigh + 2] = makeBone(side == 0 ? "footL" : "footR",
-                footLength,
+            Bone& rear = model.bones[thigh + 2];
+            rear = makeBone(side == 0 ? "footL" : "footR",
+                ball.x,
                 { 1.0, 0.0 },
-                0.0145 * mass,
+                rearMass,
                 0.0,
-                footCom,
-                0.475);
+                rearCom,
+                0.0);
+            rear.inertia = rearInertia;
+            int const toe = side == 0 ? kToeL : kToeR;
+            model.bones[toe] = makeBone(side == 0 ? "toeL" : "toeR",
+                toeLength,
+                { 1.0, 0.0 },
+                toeMass,
+                0.0,
+                toeCom,
+                0.29);
 
             int const hip = side == 0 ? kHipL : kHipR;
             model.joints[hip] = makeJoint(side == 0 ? "hipL" : "hipR",
@@ -145,13 +187,27 @@ namespace synthanim
                 120.0,
                 1800.0,
                 80.0);
+            Joint& mtp = model.joints[toe - 1];
+            mtp = makeJoint(side == 0 ? "mtpL" : "mtpR",
+                thigh + 2,
+                ball,
+                0.0,
+                -0.35,
+                1.05,
+                0.0,
+                0.0,
+                0.0);
+            mtp.stiffness = kToeStiffness;
+            mtp.damping = kToeDamping;
 
             int const foot = thigh + 2;
-            model.contacts[2 * side] = { foot, { -heelBack, -ankleHeight } };
-            model.contacts[2 * side + 1] = { foot,
-                { footLength - heelBack, -ankleHeight } };
+            model.contacts[footContact(side, kHeelContact)] = { foot,
+                { -heelBack, -ankleHeight } };
+            model.contacts[footContact(side, kBallContact)] = { foot, ball };
+            model.contacts[footContact(side, kToeTipContact)] = { toe,
+                { toeLength, 0.0 } };
         }
-        model.contactCount = 4;
+        model.contactCount = 2 * kFootContactCount;
 
         model.head = { kTorso, { 0.0, 0.394 * height } };
         model.probeCount = 4;
