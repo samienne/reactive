@@ -2,11 +2,13 @@
 #include <synthanim/dynamics.h>
 #include <synthanim/rollout.h>
 #include <synthanim/sampler.h>
+#include <synthanim/valuenet.h>
 
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <new>
+#include <vector>
 
 using namespace synthanim;
 
@@ -262,4 +264,17 @@ TEST(SynthanimAllocation, rolloutDoesNotAllocateAfterSetup)
                 nullptr },
         workspace);
     EXPECT_EQ(0, g_allocations.load() - before);
+}
+
+TEST(SynthanimAllocation, valueNetDoesNotAllocateAfterLoad)
+{
+    ValueNet net;
+    ASSERT_TRUE(net.load("src/synthanim/test/data/valuenet_parity.net"));
+    std::vector<float> row(
+        1 + 2 * net.dofs() + 2 * net.contacts() + 1, 0.0f);
+
+    long const before = g_allocations.load();
+    double const value = net.evaluateRow(row.data(), 0.5f);
+    EXPECT_EQ(0, g_allocations.load() - before);
+    EXPECT_TRUE(value >= 0.0 && value <= 1.0);
 }

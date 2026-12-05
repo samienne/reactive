@@ -8,6 +8,7 @@
 #include <synthanim/stability.h>
 #include <synthanim/state.h>
 #include <synthanim/terrain.h>
+#include <synthanim/valuenet.h>
 
 #include <algorithm>
 #include <chrono>
@@ -53,6 +54,8 @@ namespace
         std::string logPath;
         std::string outPath;
         std::string recordPath;
+        std::string valuePath;
+        std::string episodePath;
         int outStride = 1;
         bool bench = false;
         bool quiet = false;
@@ -74,6 +77,7 @@ namespace
             "         [--weight TERM=V]\n"
             "         [--log FILE] [--out FILE] [--out-stride K]\n"
             "         [--record FILE] [--quiet]\n"
+            "         [--value NET --episode FILE [--out-stride K]]\n"
             "         [--bench]\n");
     }
 
@@ -252,6 +256,14 @@ namespace
             {
                 options.recordPath = argv[++i];
             }
+            else if (arg == "--value")
+            {
+                options.valuePath = argv[++i];
+            }
+            else if (arg == "--episode")
+            {
+                options.episodePath = argv[++i];
+            }
             else if (arg == "--out-stride")
             {
                 options.outStride = std::max(1, std::atoi(argv[++i]));
@@ -262,6 +274,10 @@ namespace
             }
         }
         if (!options.recordPath.empty() && options.seeds > 1)
+        {
+            return false;
+        }
+        if (options.valuePath.empty() != options.episodePath.empty())
         {
             return false;
         }
@@ -643,6 +659,54 @@ namespace
     }
 } // namespace
 
+namespace
+{
+    int printValues(Options const& options)
+    {
+        ValueNet net;
+        if (!net.load(options.valuePath))
+        {
+            std::fprintf(stderr,
+                "cannot load %s\n",
+                options.valuePath.c_str());
+            return 1;
+        }
+        Episode episode;
+        if (!readEpisode(options.episodePath, episode))
+        {
+            std::fprintf(stderr,
+                "cannot read %s\n",
+                options.episodePath.c_str());
+            return 1;
+        }
+        if (episode.dofs != net.dofs()
+            || episode.contacts != net.contacts())
+        {
+            std::fprintf(stderr, "the net and episode layouts differ\n");
+            return 1;
+        }
+        uint32_t const size = rowSize(episode.dofs, episode.contacts);
+        std::size_t const count = episode.states.size() / size;
+        std::printf("# recovered %u fell %u effort %.3f push %.3f %.1f\n",
+            episode.labels.recovered,
+            episode.labels.fell,
+            episode.config.effort,
+            episode.config.pushTime,
+            episode.config.pushForce);
+        std::printf("# time notRecovered margin\n");
+        std::size_t const stride = std::size_t(options.outStride);
+        for (std::size_t i = 0; i < count; i += stride)
+        {
+            float const* row = episode.states.data() + i * size;
+            std::printf("%.3f %.4f %.4f\n",
+                row[0],
+                net.evaluateRow(row, episode.config.effort),
+                row[size - 1]);
+        }
+        return 0;
+    }
+} // namespace
+
 int main(int argc, char** argv)
 {
     Options options;
@@ -650,6 +714,10 @@ int main(int argc, char** argv)
     {
         printUsage();
         return 2;
+    }
+    if (!options.valuePath.empty())
+    {
+        return printValues(options);
     }
 
     EffortTone const tone = effortTone(options.effort);

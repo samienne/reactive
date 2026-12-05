@@ -46,8 +46,9 @@ class Episode:
         self.rollouts = []
 
 
-def read_episode(path, header_only=False):
-    """Reads an episode file; header_only skips the arrays."""
+def read_episode(path, header_only=False, rollouts=True):
+    """Reads an episode file; header_only skips the arrays, rollouts=False
+    the windows and rollout records."""
     with open(path, "rb") as f:
         data = f.read() if not header_only else f.read(
             _HEAD.size + _CONFIG.size + _LABELS.size)
@@ -70,6 +71,8 @@ def read_episode(path, header_only=False):
     for _ in range(states):
         ep.states.append(row.unpack_from(data, offset))
         offset += row.size
+    if not rollouts:
+        return ep
     for _ in range(windows):
         (step,) = struct.unpack_from("<I", data, offset)
         ep.windows.append((step, row.unpack_from(data, offset + 4)))
