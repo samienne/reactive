@@ -212,11 +212,10 @@ namespace synthanim
             addStance(kin, swingFoot(goal_, state.time), dt);
         }
 
-        if (goal_.closeFoot >= 0 && w.settle != 0.0
-            && state.time >= goal_.closeGoalTime)
+        if (w.settle != 0.0 && state.time >= goal_.settleTime)
         {
             double const ramp = std::min(1.0,
-                (state.time - goal_.closeGoalTime) / kSettleRamp);
+                (state.time - goal_.settleTime) / kSettleRamp);
             addSettle(kin, ramp * dt);
         }
 

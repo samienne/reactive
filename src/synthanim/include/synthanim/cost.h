@@ -22,12 +22,11 @@ namespace synthanim
      * actuator. torqueRate charges the squared rate of change of each
      * actuator torque over its strength, from a rollout's second step on.
      *
-     * settle charges, from Goal::closeGoalTime on when there is a
-     * closeFoot, the centre of mass's horizontal distance outside the
-     * middle fifth of the span from the foremost heel to the rearmost
-     * toe tip, its horizontal velocity times kSettleTime and the root pitch
-     * times kSettleLength, all squared, its weight rising linearly from
-     * 0 over kSettleRamp.
+     * settle charges, from Goal::settleTime on, the centre of mass's
+     * horizontal distance outside the middle fifth of the span from the
+     * foremost heel to the rearmost toe tip, its horizontal velocity
+     * times kSettleTime and the root pitch times kSettleLength, all
+     * squared, its weight rising linearly from 0 over kSettleRamp.
      *
      * goalLinear is a length, not a weight: footGoal and closeGoal add
      * goalLinear times the heel's horizontal distance from its target,
@@ -93,6 +92,8 @@ namespace synthanim
      * the stance terms at closeStartTime and its heel should reach
      * closeGoalX, flat, from closeGoalTime on. It must differ from
      * stepFoot, and closeStartTime must not be after closeGoalTime.
+     *
+     * settleTime is when the settle term starts to rise.
      */
     struct Goal
     {
@@ -104,6 +105,7 @@ namespace synthanim
         double closeGoalX = 0.0;
         double closeStartTime = 0.0;
         double closeGoalTime = 0.0;
+        double settleTime = 0.0;
     };
 
     /**

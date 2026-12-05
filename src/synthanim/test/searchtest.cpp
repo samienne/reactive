@@ -317,6 +317,7 @@ namespace
             s.goal.closeFoot = 0;
             s.goal.closeStartTime = 1.0;
             s.goal.closeGoalTime = 2.0;
+            s.goal.settleTime = 2.0;
             s.weights.settle = 1.0;
             state = s.start;
             state.v.fill(0.0);
@@ -355,7 +356,7 @@ namespace
     }
 } // namespace
 
-TEST(SynthanimCost, settleRisesFromTheCloseGoalTime)
+TEST(SynthanimCost, settleRisesFromTheSettleTime)
 {
     SettleCase c;
     EXPECT_EQ(0.0, termValue(c.terms(2.0), Term::Settle));
@@ -383,15 +384,23 @@ TEST(SynthanimCost, settleRisesFromTheCloseGoalTime)
         termValue(after, Term::Upright));
 }
 
-TEST(SynthanimCost, settleNeedsACloseFootAndAWeight)
+TEST(SynthanimCost, settleNeedsAWeight)
 {
     SettleCase c;
     c.s.weights.settle = 0.0;
     EXPECT_EQ(0.0, termValue(c.terms(3.0), Term::Settle));
+}
 
-    c.s.weights.settle = 1.0;
-    c.s.goal.closeFoot = -1;
-    EXPECT_EQ(0.0, termValue(c.terms(3.0), Term::Settle));
+TEST(SynthanimCost, settleChargesAStandWithoutSteps)
+{
+    SettleCase stand;
+    stand.s.goal.closeFoot = -1;
+    stand.s.goal.stepFoot = -1;
+    SettleCase close;
+    EXPECT_EQ(0.0, termValue(stand.terms(1.9), Term::Settle));
+    EXPECT_GT(termValue(stand.terms(3.0), Term::Settle), 0.0);
+    EXPECT_EQ(termValue(close.terms(3.0), Term::Settle),
+        termValue(stand.terms(3.0), Term::Settle));
 }
 
 TEST(SynthanimSearch, committedCostCoversTheCommittedStates)
@@ -529,6 +538,7 @@ TEST(SynthanimSearch, logRoundTripsAndRegeneratesRollouts)
     s.goal.closeGoalX = 0.3;
     s.goal.closeStartTime = 0.05;
     s.goal.closeGoalTime = 0.08;
+    s.goal.settleTime = 0.06;
     s.weights.footGoal = 3.0;
     s.weights.closeGoal = 7.0;
     s.weights.torqueRate = 0.002;
@@ -585,6 +595,7 @@ TEST(SynthanimSearch, logRoundTripsAndRegeneratesRollouts)
     EXPECT_EQ(s.goal.closeGoalX, goal.goal.closeGoalX);
     EXPECT_EQ(s.goal.closeStartTime, goal.goal.closeStartTime);
     EXPECT_EQ(s.goal.closeGoalTime, goal.goal.closeGoalTime);
+    EXPECT_EQ(s.goal.settleTime, goal.goal.settleTime);
     EXPECT_EQ(s.weights.settle, goal.weights.settle);
     EXPECT_EQ(0,
         std::memcmp(&s.weights, &goal.weights, sizeof(CostWeights)));
@@ -777,7 +788,7 @@ TEST(SynthanimLog, headerRecordsTheLayout)
     std::remove(path.c_str());
 
     RolloutLogHeader const& header = contents.header;
-    EXPECT_EQ(9u, header.version);
+    EXPECT_EQ(10u, header.version);
     EXPECT_EQ(0x01020304u, header.byteOrder);
     EXPECT_EQ(uint32_t(kMaxBodies), header.maxBodies);
     EXPECT_EQ(uint32_t(kMaxJoints), header.maxJoints);

@@ -136,9 +136,9 @@ purpose instead of using btl, so that the library stays independent.
   together. `validate(model, goal)` rejects a `closeFoot` equal to the
   `stepFoot`, a `closeStartTime` after `closeGoalTime` and feet the model
   lacks; `synthanimsearch` checks it, the cost does not.
-  `settle` (closing step only) charges the end of the motion to come to
-  rest, with a weight rising linearly from 0 at `closeGoalTime` to full
-  after `kSettleRamp`: the centre of mass's horizontal distance outside
+  `settle` charges the end of the motion to come to rest, with a weight
+  rising linearly from 0 at `Goal::settleTime` to full after
+  `kSettleRamp`: the centre of mass's horizontal distance outside
   the middle fifth of the span from the foremost heel to the rearmost toe
   tip,
   its horizontal velocity and the root pitch, scaled to lengths by
@@ -176,7 +176,7 @@ purpose instead of using btl, so that the library stays independent.
 ## Rollout log (`rolloutlog.cpp`)
 
 Binary, host byte order. The file starts with `SYNA`, then thirteen u32
-header fields in `RolloutLogHeader` order (version 9, byte-order mark
+header fields in `RolloutLogHeader` order (version 10, byte-order mark
 `0x01020304`, the `kMax*` constants, the term count and the encoded size of
 each record type). Then records follow, each a u32 tag (1 model, 2 goal,
 3 rollout), a u32 payload size and the payload. A payload is the record's

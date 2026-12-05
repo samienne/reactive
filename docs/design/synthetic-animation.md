@@ -331,7 +331,7 @@ and keeps the one with the lowest committed cost: each window's committed
 part rolled out again on its own and summed, with a fall charged to the
 end of the duration. It compares runs of one task and duration.
 
-Every rollout goes to a binary log (`--log`), version 9: model, goal with
+Every rollout goes to a binary log (`--log`), version 10: model, goal with
 all cost weights, and per-rollout records flagged fell, improved and
 final. With several seeds only the best seed's log is kept. `--out`
 writes the committed motion as a trajectory file.
