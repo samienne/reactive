@@ -148,6 +148,11 @@ purpose instead of using btl, so that the library stays independent.
   `comVelocity` is lowered to 1 for the step. A centred target (offset
   from the support centre) or a full weight from `closeGoalTime` held the
   centre of mass back and pulled the closing foot short instead.
+  `synthanimsearch` starts it at `closeGoalTime` for the closing step
+  and, weighted 300 too, at the end of the push for `stand` (at 0
+  without a push). Without it a forward push above about 13 N s left
+  the stand in a steady forward shuffle, leaning 7 degrees, that never
+  came to rest.
 - `stabilityMargin` uses the margin of stability (Hof 2005): the
   extrapolated centre of mass `x + vx / w0`, `w0 = sqrt(g / l)`, to the
   nearer edge of the active contacts. It is charged only while no foot

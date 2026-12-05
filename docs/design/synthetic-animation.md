@@ -304,7 +304,8 @@ Unsure:
 
 Tasks in `synthanimsearch`:
 
-- `stand`: hold the standing height for 2 s.
+- `stand`: hold the standing height for 2 s, and come to rest after
+  a push.
 - `step`: one foot's heel reaches a point 0.35 m ahead from 1.4 s on.
   With the closing step (the default) the run is 3.2 s: the other foot
   swings from 1.7 s and its heel reaches the same point, flat, from
@@ -326,6 +327,21 @@ support span, its horizontal velocity times 0.3 s and the root pitch
 times 0.5 m, all squared. `step` weights it 300. Without it the step
 could end still drifting; a centred target, or the full weight at once,
 held the body back and pulled the closing foot short.
+
+`stand` weights it 300 as well, ramping from the end of the push (from
+0 without one). Without it a forward push above about 13 N s mostly
+ended in a steady forward shuffle: pitch about -0.13 rad, the centre of
+mass creeping at 3 to 5 cm/s, feet sliding 5 to 10 cm in the last
+1.5 s, never at rest (83% of such night-one episodes). On 25 paired
+episodes of 5 s (19 forward, 6 backward, 13 to 34 N s, effort 0 to 1,
+motor noise 0.1, reaction delay 0.1, 128 samples by 16 iterations),
+forward recovered 4 of 19 without it (15 shuffling) and 18 of 19 with
+it (none shuffling; the last still drifting at 2.5 cm/s), backward 6
+of 6 either way, no falls. With it the forward runs end upright
+(median final pitch 0.007 rad against 0.12) with the feet still (2 mm
+heel travel against 7 cm), the centre of mass returning backwards at
+about 1.7 cm/s towards the middle of the feet. The default was the
+first weight tried.
 
 `--weight TERM=V` sets any weight. `--seeds N` runs N consecutive seeds
 and keeps the one with the lowest committed cost: each window's committed

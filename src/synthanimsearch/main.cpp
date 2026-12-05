@@ -841,6 +841,15 @@ int main(int argc, char** argv)
             goal.settleTime = goal.closeGoalTime;
         }
     }
+    else
+    {
+        weights.settle = 300.0;
+        if (options.push)
+        {
+            goal.settleTime =
+                options.pushSpec.startTime + options.pushSpec.duration;
+        }
+    }
     if (options.duration > 0.0)
     {
         duration = options.duration;
