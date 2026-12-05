@@ -10,7 +10,8 @@ are in `readme.md`; project-wide conventions are in the top-level `docs/`.
 - `include/synthanim/` — the public headers: `model.h`, `state.h`,
   `terrain.h` (data), `dynamics.h` (`step`, kinematics), `spline.h`,
   `cost.h`, `rollout.h`, `sampler.h`, `search.h`, `rolloutlog.h`,
-  `random.h`.
+  `random.h`, `stability.h` (margin of stability and per-run robustness
+  metrics, not costs).
 - `src/` — one `.cpp` per header.
 - `test/` — the `synthanimtest` unit tests; `testmodels.*` holds the shared
   test models and helpers.
@@ -119,6 +120,15 @@ purpose instead of using btl, so that the library stays independent.
   `comVelocity` is lowered to 1 for the step. A centred target (offset
   from the support centre) or a full weight from `closeGoalTime` held the
   centre of mass back and pulled the closing foot short instead.
+- `stabilityMargin` uses the margin of stability (Hof 2005): the
+  extrapolated centre of mass `x + vx / w0`, `w0 = sqrt(g / l)`, to the
+  nearer edge of the active contacts. It is charged only while no foot
+  swings, since a step necessarily carries it out of the stance foot.
+  `contactMargin` charges stance contacts near lift-off or near the
+  friction cone's edge. `Search::committedControls` keeps the controls
+  of every committed step so that `bumpTest` can replay the plan with a
+  push and no re-planning, which measures what the PD stiffness alone
+  absorbs.
 - `Search::committedCost` scores the committed motion: each window's
   committed part is rolled out once more on its own and the terms summed
   (so each part's first step pays no `torqueRate`, and `smoothness` covers
@@ -136,7 +146,7 @@ purpose instead of using btl, so that the library stays independent.
 ## Rollout log (`rolloutlog.cpp`)
 
 Binary, host byte order. The file starts with `SYNA`, then thirteen u32
-header fields in `RolloutLogHeader` order (version 4, byte-order mark
+header fields in `RolloutLogHeader` order (version 6, byte-order mark
 `0x01020304`, the `kMax*` constants, the term count and the encoded size of
 each record type). Then records follow, each a u32 tag (1 model, 2 goal,
 3 rollout), a u32 payload size and the payload. A payload is the record's

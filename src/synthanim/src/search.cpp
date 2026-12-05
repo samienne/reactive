@@ -147,6 +147,11 @@ namespace synthanim
         return committed_;
     }
 
+    std::vector<Controls> const& Search::committedControls() const
+    {
+        return committedControls_;
+    }
+
     CostTerms const& Search::committedCost() const
     {
         return committedCost_;
@@ -207,6 +212,8 @@ namespace synthanim
         int const totalSteps = int(std::lround(duration / dt));
 
         committed_.assign(1, start);
+        committedControls_.clear();
+        committedControls_.reserve(std::size_t(totalSteps));
         committedCost_ = CostTerms{};
         committed_.reserve(std::size_t(totalSteps) + 1);
         slots_.resize(std::size_t(config_.samples));
@@ -371,6 +378,11 @@ namespace synthanim
             committed_.insert(committed_.end(),
                 workspace_.states.begin() + 1,
                 workspace_.states.begin() + 1 + part.stepsRun);
+            for (int i = 0; i < part.stepsRun; ++i)
+            {
+                committedControls_.push_back(
+                    evaluate(best, workspace_.states[i].time));
+            }
             for (std::size_t t = 0; t < kTermCount; ++t)
             {
                 committedCost_.value[t] += part.cost.value[t];

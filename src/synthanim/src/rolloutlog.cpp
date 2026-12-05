@@ -11,7 +11,7 @@ namespace synthanim
     namespace
     {
         constexpr char kMagic[4] = { 'S', 'Y', 'N', 'A' };
-        constexpr uint32_t kVersion = 5;
+        constexpr uint32_t kVersion = 6;
         constexpr uint32_t kByteOrder = 0x01020304u;
         constexpr uint32_t kModelTag = 1;
         constexpr uint32_t kGoalTag = 2;
@@ -224,6 +224,8 @@ namespace synthanim
             a(weights.fall);
             a(weights.settle);
             a(weights.goalLinear);
+            a(weights.stabilityMargin);
+            a(weights.contactMargin);
         }
 
         template <class A>

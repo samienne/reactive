@@ -1,5 +1,7 @@
 #include <synthanim/cost.h>
 
+#include <synthanim/stability.h>
+
 #include <algorithm>
 #include <cmath>
 
@@ -39,6 +41,10 @@ namespace synthanim
             return "closeGoal";
         case Term::Settle:
             return "settle";
+        case Term::StabilityMargin:
+            return "stabilityMargin";
+        case Term::ContactMargin:
+            return "contactMargin";
         case Term::Fall:
             return "fall";
         case Term::Count:
@@ -91,7 +97,8 @@ namespace synthanim
         goal_(goal),
         weights_(weights),
         terms_{},
-        previousLoad_{}
+        previousLoad_{},
+        weightForce_(totalMass(model) * model.gravity)
     {
     }
 
@@ -200,6 +207,59 @@ namespace synthanim
                 (state.time - goal_.closeGoalTime) / kSettleRamp);
             addSettle(kin, ramp * dt);
         }
+
+        int const swing = swingFoot(goal_, state.time);
+        if (w.stabilityMargin != 0.0 && swing < 0)
+        {
+            addStabilityMargin(kin, info, dt);
+        }
+        if (w.contactMargin != 0.0)
+        {
+            addContactMargin(info, swing, dt);
+        }
+    }
+
+    void CostAccumulator::addStabilityMargin(Kinematics const& kin,
+        StepInfo const& info,
+        double dt)
+    {
+        Support const support = supportOf(model_, info);
+        if (support.empty)
+        {
+            return;
+        }
+        double const margin = stabilityMargin(model_, kin, support);
+        double const shortfall = std::max(0.0, kMarginThreshold - margin);
+        double const outside = std::min(0.0, margin);
+        add(Term::StabilityMargin,
+            weights_.stabilityMargin * dt
+                * (shortfall * shortfall
+                    + kMarginOutside * outside * outside));
+    }
+
+    void CostAccumulator::addContactMargin(StepInfo const& info,
+        int swing,
+        double dt)
+    {
+        double const liftForce = kLiftForce * weightForce_;
+        double const mu = model_.contact.mu;
+        double sum = 0.0;
+        for (int c = 0; c < model_.contactCount; ++c)
+        {
+            ContactInfo const& contact = info.contacts[c];
+            if (c / 2 == swing || !contact.active)
+            {
+                continue;
+            }
+            double const lift =
+                std::max(0.0, 1.0 - contact.normalForce / liftForce);
+            double const ratio = std::abs(contact.tangentForce)
+                / std::max(1e-9, mu * contact.normalForce);
+            double const slip =
+                std::max(0.0, ratio - kSlipRatio) / (1.0 - kSlipRatio);
+            sum += lift * lift + slip * slip;
+        }
+        add(Term::ContactMargin, weights_.contactMargin * dt * sum);
     }
 
     void CostAccumulator::addSettle(Kinematics const& kin, double dt)

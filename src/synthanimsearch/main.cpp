@@ -4,6 +4,7 @@
 #include <synthanim/rolloutlog.h>
 #include <synthanim/sampler.h>
 #include <synthanim/search.h>
+#include <synthanim/stability.h>
 #include <synthanim/state.h>
 #include <synthanim/terrain.h>
 
@@ -53,6 +54,9 @@ namespace
         bool bench = false;
         bool quiet = false;
     };
+
+    constexpr double kBumpForce = 50.0;
+    constexpr double kBumpTime = 0.5;
 
     void printUsage()
     {
@@ -230,6 +234,8 @@ namespace
             { "fall", &weights.fall },
             { "settle", &weights.settle },
             { "goalLinear", &weights.goalLinear },
+            { "stabilityMargin", &weights.stabilityMargin },
+            { "contactMargin", &weights.contactMargin },
         };
         for (auto const& entry : table)
         {
@@ -389,6 +395,49 @@ namespace
             out << '\n';
         }
         return bool(out);
+    }
+
+    void printBump(char const* name, BumpResult const& bump)
+    {
+        std::printf("bump %s: fell %s; deviation initial %.4f peak %.4f "
+                    "residual %.4f m; growth %.2f\n",
+            name,
+            bump.fell ? "yes" : "no",
+            bump.initial,
+            bump.peak,
+            bump.residual,
+            bump.initial > 0.0 ? bump.peak / bump.initial : 0.0);
+    }
+
+    void printStability(Model const& model,
+        Terrain const& terrain,
+        std::vector<State> const& states,
+        std::vector<Controls> const& controls,
+        double quietTime)
+    {
+        double knee = 0.0;
+        int count = 0;
+        int const rootDofs = model.root == RootType::Floating ? 3 : 1;
+        for (State const& state : states)
+        {
+            if (state.time >= quietTime)
+            {
+                knee += state.q[rootDofs + 1];
+                ++count;
+            }
+        }
+        std::printf("\nstability: recovered %s; min margin %.4f m from "
+                    "%.2f s; mean kneeL %.4f rad\n",
+            hasRecovered(model, terrain, states) ? "yes" : "no",
+            minStabilityMargin(model, terrain, states, quietTime),
+            quietTime,
+            count > 0 ? knee / count : 0.0);
+        Push const forward{ 0, { kBumpForce, 0.0 }, kBumpTime, 0.1 };
+        Push const backward{ 0, { -kBumpForce, 0.0 }, kBumpTime, 0.1 };
+        printBump("fwd",
+            bumpTest(model, terrain, states, controls, forward, 1.0));
+        printBump("back",
+            bumpTest(model, terrain, states, controls, backward, 1.0));
     }
 
     void printSummary(Model const& model,
@@ -573,6 +622,7 @@ int main(int argc, char** argv)
 
     RolloutPool pool(options.threads);
     std::vector<State> bestStates;
+    std::vector<Controls> bestControls;
     CostTerms bestCost{};
     uint64_t bestSeed = options.seed;
     std::string bestLogPath;
@@ -654,6 +704,7 @@ int main(int argc, char** argv)
         if (k == 0 || !(bestCost.total <= cost.total))
         {
             bestStates = search.committed();
+            bestControls = search.committedControls();
             bestCost = cost;
             bestSeed = config.seed;
             bestLogPath = logPath;
@@ -663,6 +714,11 @@ int main(int argc, char** argv)
         std::chrono::duration<double>(Clock::now() - startTime).count();
 
     printSummary(model, terrain, goal, bestStates);
+    printStability(model,
+        terrain,
+        bestStates,
+        bestControls,
+        goal.stepFoot >= 0 ? duration - 0.5 : kBumpTime);
     std::printf("best seed %llu, committed cost %.4f |",
         static_cast<unsigned long long>(bestSeed),
         bestCost.total);

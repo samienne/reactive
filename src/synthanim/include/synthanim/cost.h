@@ -31,6 +31,15 @@ namespace synthanim
      * goalLinear times the heel's horizontal distance from its target,
      * smoothed over a millimetre, to its square, so their pull stays at
      * small distances.
+     *
+     * stabilityMargin charges, while no foot swings, the squared shortfall
+     * of the extrapolated centre of mass's margin to the edge of the
+     * active contacts below kMarginThreshold, and kMarginOutside times the
+     * squared margin when it is outside. contactMargin charges, for the
+     * active contacts of every foot but the swingFoot, the squared
+     * shortfall of the normal force below kLiftForce times the body weight
+     * as a fraction of it, plus the squared excess of tangent over mu
+     * times normal force above kSlipRatio, over 1 - kSlipRatio.
      */
     struct CostWeights
     {
@@ -51,6 +60,8 @@ namespace synthanim
         double fall = 1000.0;
         double settle = 0.0;
         double goalLinear = 0.0;
+        double stabilityMargin = 1000.0;
+        double contactMargin = 0.0;
     };
 
     /**
@@ -60,6 +71,14 @@ namespace synthanim
     constexpr double kSettleTime = 0.3;
     constexpr double kSettleLength = 0.5;
     constexpr double kSettleRamp = 0.6;
+
+    /**
+     * @brief Shape of the stabilityMargin and contactMargin terms.
+     */
+    constexpr double kMarginThreshold = 0.04;
+    constexpr double kMarginOutside = 10.0;
+    constexpr double kLiftForce = 0.1;
+    constexpr double kSlipRatio = 0.7;
 
     /**
      * @brief What the motion should achieve.
@@ -121,6 +140,8 @@ namespace synthanim
         TorqueRate,
         CloseGoal,
         Settle,
+        StabilityMargin,
+        ContactMargin,
         Fall,
         Count
     };
@@ -177,6 +198,10 @@ namespace synthanim
         void add(Term term, double value);
         void addStance(Kinematics const& kin, int swing, double dt);
         void addSettle(Kinematics const& kin, double dt);
+        void addStabilityMargin(Kinematics const& kin,
+            StepInfo const& info,
+            double dt);
+        void addContactMargin(StepInfo const& info, int swing, double dt);
         double footTarget(Kinematics const& kin,
             int foot,
             double targetX) const;
@@ -188,6 +213,7 @@ namespace synthanim
         CostTerms terms_;
         std::array<double, kMaxJoints> previousLoad_;
         bool hasPreviousLoad_ = false;
+        double weightForce_;
     };
 
     /**

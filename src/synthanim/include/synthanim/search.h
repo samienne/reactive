@@ -171,6 +171,13 @@ namespace synthanim
         std::vector<State> const& committed() const;
 
         /**
+         * @brief The controls of the last run, one per committed step.
+         *
+         * Element i drove the step from committed()[i].
+         */
+        std::vector<Controls> const& committedControls() const;
+
+        /**
          * @brief Cost of the committed motion of the last run.
          *
          * The sum over windows of each window's committed steps rolled out
@@ -212,6 +219,7 @@ namespace synthanim
         uint32_t goalId_ = 0;
         BestTrajectory best_;
         std::vector<State> committed_;
+        std::vector<Controls> committedControls_;
         CostTerms committedCost_{};
         std::vector<Slot> slots_;
         std::vector<RolloutRecord> windowRecords_;
