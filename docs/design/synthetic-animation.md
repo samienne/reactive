@@ -155,9 +155,11 @@ the committed motion, not from the cost.
   committed PD target of each actuated joint and the stiffness scale
   `kpScale`; 7 floats), and in the header a character block (height,
   mass, gravity, effort and gain scales, then per body length and mass
-  and per joint strength, gains, rest angle and range; 74 floats). The
-  block has its own version and length and only grows by appending, so
-  new parameters such as load or injury need no format bump. A biped
+  and per joint strength, gains, rest angle and range, then the motor
+  noise seed as four 16-bit pieces so it stays exact in floats; 78
+  floats). The block has its own version (2 since the seed) and length
+  and only grows by appending, so new parameters such as load or
+  injury need no format bump. A biped
   row grows from 36 to 51 floats (144 to 204 bytes), about 20 kB per
   3 s episode. Version 1 files (the first night's data) still read,
   with no goals, drives or parameters; the writer writes only version
