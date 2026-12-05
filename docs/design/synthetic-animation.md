@@ -708,6 +708,87 @@ feasible 4.6 s"), and the LLM revises. The LLM can also caption generated
 motion, which gives text-labelled data for a later text-conditioned
 network.
 
+### Input and output space
+
+Decided on 2026-12-05 for the run-time pose network of a humanoid. The
+planar biped uses a subset. Other body plans, such as animals, get their
+own network with their own skeleton.
+
+Conventions:
+
+- One fixed humanoid skeleton for all characters; proportions are inputs.
+- Everything is in the character frame: the root projected to the ground,
+  heading removed. Heights are relative to the root.
+- Rotations use the 6D representation (two columns of the rotation
+  matrix), which is continuous.
+- 30 Hz. The network predicts a chunk of 4 to 8 frames; 1 or 2 are
+  played before it is asked again.
+- Every optional group carries a present flag and is zero when absent.
+  Training drops groups at random, so absent means "choose yourself".
+
+Inputs, with rough sizes:
+
+| Group             | Contents                                       | Size |
+|-------------------|------------------------------------------------|------|
+| Body state        | per body: rotation, position, velocity,        | 330  |
+|                   | angular velocity                               |      |
+| Root              | height, up vector, linear and angular velocity | 10   |
+| Contacts          | heels, balls, toes, pelvis, hands, back        | 10   |
+| History           | a few root and foot samples over 0.5 s         | 60   |
+| Path goal         | root position and facing at +0.2 to +1.0 s,    | 25   |
+|                   | speed, distance to stop                        |      |
+| Footsteps (opt.)  | next two: foot, position, heading, time        | 12   |
+| Gaze (opt.)       | direction, head only or whole body             | 4    |
+| Contact goals     | per body part slot, see below                  | 80   |
+| Character         | proportions, mass, load mass and place,        | 30   |
+|                   | per-joint strength and range, effort, fatigue  |      |
+| Style             | learned vector                                 | 16   |
+| Height map        | see below, encoded to 32                       | 180  |
+| Proximity sensors | see below                                      | 120  |
+| Disturbance (opt.)| body, point, impulse, time since               | 8    |
+
+The environment is three layers, each of fixed size, so new kinds of
+objects need data, not a new input layout:
+
+1. Height map: ground heights around the character, forward-biased,
+   about 10 cm cells near the feet and 20 cm out to 2 m ahead. A small
+   convolutional encoder reduces it to about 32 values. One height per
+   cell cannot express overhangs, which is what the sensors are for.
+2. Proximity sensors: on about 20 body parts (hands, forearms, feet,
+   shins, pelvis, chest, head), the vector to the nearest surface and its
+   normal, capped at 0.5 m. Covers walls, table edges, armrests, railings
+   and low ceilings without describing objects.
+3. Contact goals: one fixed slot per body part that can take a target
+   (pelvis, back, hands, feet, head, thighs): present flag, target point,
+   surface normal, time until contact, patch size. Sitting is "pelvis on
+   this patch, back on that one"; the network never learns what a chair
+   is. Fixed slots avoid ordering problems.
+
+Object primitives stay an authoring tool: the description language names
+`chair_1` and tooling turns it into the three layers. In training all
+three come from the simulator's geometry over procedural scenes (stairs,
+slopes, boxes, chairs and couches with random dimensions). In a game they
+are raycasts or a heightfield, and one closest-point query per sensor.
+
+Outputs, per frame of the chunk:
+
+| Group                 | Contents                                   | Size |
+|-----------------------|--------------------------------------------|------|
+| Pose                  | per body rotation, as a change from the    | 130  |
+|                       | current frame                              |      |
+| Velocities            | per body                                   | 65   |
+| Root motion           | forward, sideways, yaw change; height, tilt| 6    |
+| Contact probabilities | per contact body, for foot locking         | 10   |
+
+Plus one stability estimate per chunk, the value network as a second
+head, used to trigger the physics switch. A physics controller variant
+keeps the inputs and outputs joint targets and optional per-joint
+stiffness instead.
+
+The episode format has to log what the network will read: goals over
+time, character parameters and per-body contacts, not only state rows
+and the task name.
+
 ### Stages
 
 1. Planar biped: night datasets, value network in the search, recovery
