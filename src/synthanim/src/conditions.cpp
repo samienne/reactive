@@ -38,6 +38,41 @@ namespace synthanim
         return torque;
     }
 
+    State noisyStep(Model const& model,
+        Terrain const& terrain,
+        State const& state,
+        Controls const& controls,
+        double dt,
+        MotorNoise const& noise,
+        MotorNoiseState& realisation,
+        StepInfo* info,
+        Push const* push,
+        Push const* extraPush)
+    {
+        JointTorques torque =
+            nextMotorNoise(noise, realisation, model.jointCount, dt);
+        for (int j = 0; j < model.jointCount; ++j)
+        {
+            if (!isActuated(model.joints[std::size_t(j)]))
+            {
+                torque[std::size_t(j)] = 0.0;
+            }
+        }
+        StepInfo local;
+        StepInfo& applied = info ? *info : local;
+        State const next = step(model,
+            terrain,
+            state,
+            controls,
+            dt,
+            &applied,
+            push,
+            &torque,
+            extraPush);
+        realisation.torque = applied.actuatorTorque;
+        return next;
+    }
+
     MotorNoiseState startCommittedNoise(Conditions const& conditions)
     {
         return startMotorNoise(seedFor(conditions.noiseSeed,

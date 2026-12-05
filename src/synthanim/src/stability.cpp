@@ -52,29 +52,16 @@ namespace synthanim
                     nullptr,
                     bump);
             }
-            JointTorques torque = nextMotorNoise(conditions.motorNoise,
-                noise,
-                model.jointCount,
-                dt);
-            for (int j = 0; j < model.jointCount; ++j)
-            {
-                if (!isActuated(model.joints[j]))
-                {
-                    torque[std::size_t(j)] = 0.0;
-                }
-            }
-            StepInfo info;
-            State const next = step(model,
+            return noisyStep(model,
                 terrain,
                 state,
                 controls,
                 dt,
-                &info,
+                conditions.motorNoise,
+                noise,
+                nullptr,
                 push,
-                &torque,
                 bump);
-            noise.torque = info.actuatorTorque;
-            return next;
         }
     } // namespace
 

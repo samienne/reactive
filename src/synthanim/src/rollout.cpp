@@ -23,35 +23,30 @@ namespace synthanim
         StepInfo info;
         bool const noisy = input.noise && input.noiseState
             && input.noise->scale > 0.0;
-        JointTorques noiseTorque{};
         while (result.stepsRun < input.steps)
         {
             Controls const controls = evaluate(spline, state.time);
             if (noisy)
             {
-                noiseTorque = nextMotorNoise(*input.noise,
+                state = noisyStep(model,
+                    terrain,
+                    state,
+                    controls,
+                    input.dt,
+                    *input.noise,
                     *input.noiseState,
-                    model.jointCount,
-                    input.dt);
-                for (int j = 0; j < model.jointCount; ++j)
-                {
-                    if (!isActuated(model.joints[j]))
-                    {
-                        noiseTorque[std::size_t(j)] = 0.0;
-                    }
-                }
+                    &info,
+                    input.push);
             }
-            state = step(model,
-                terrain,
-                state,
-                controls,
-                input.dt,
-                &info,
-                input.push,
-                noisy ? &noiseTorque : nullptr);
-            if (noisy)
+            else
             {
-                input.noiseState->torque = info.actuatorTorque;
+                state = step(model,
+                    terrain,
+                    state,
+                    controls,
+                    input.dt,
+                    &info,
+                    input.push);
             }
             ++result.stepsRun;
             workspace.states[result.stepsRun] = state;

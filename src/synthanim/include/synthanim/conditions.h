@@ -48,6 +48,24 @@ namespace synthanim
         double dt);
 
     /**
+     * @brief step with the next motor noise of realisation on the
+     * actuated joints.
+     *
+     * Feeds the step's actuator torque back into realisation. info may
+     * be null.
+     */
+    State noisyStep(Model const& model,
+        Terrain const& terrain,
+        State const& state,
+        Controls const& controls,
+        double dt,
+        MotorNoise const& noise,
+        MotorNoiseState& realisation,
+        StepInfo* info = nullptr,
+        Push const* push = nullptr,
+        Push const* extraPush = nullptr);
+
+    /**
      * @brief How a robust evaluation combines its rollouts' costs.
      */
     enum class RobustMode : uint32_t
