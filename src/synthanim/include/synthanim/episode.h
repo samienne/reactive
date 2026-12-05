@@ -119,7 +119,7 @@ namespace synthanim
     /**
      * @brief The layout version of episodeParameters.
      */
-    constexpr uint32_t kEpisodeParameterVersion = 1;
+    constexpr uint32_t kEpisodeParameterVersion = 2;
 
     /**
      * @brief Floats per state row.
@@ -169,12 +169,21 @@ namespace synthanim
      * Layout kEpisodeParameterVersion: height, total mass, gravity,
      * effort, kpScale, kdScale, bodyCount, jointCount, then per body
      * length and mass, then per joint strength, kp, kd, restAngle,
-     * minAngle and maxAngle. A later layout only appends, so a reader
-     * takes the prefix it knows and the format version stays.
+     * minAngle and maxAngle. Version 2 appends the motor noise seed
+     * as four 16-bit pieces, least significant first, each an integer
+     * float so it is exact and never NaN. A later layout only appends,
+     * so a reader takes the prefix it knows and the format version
+     * stays.
      */
     std::vector<float> episodeParameters(Model const& model,
         double height,
-        double effort);
+        double effort,
+        uint64_t noiseSeed);
+
+    /**
+     * @brief The motor noise seed of a version 2 parameter block.
+     */
+    uint64_t episodeNoiseSeed(std::vector<float> const& parameters);
 
     /**
      * @brief The state row of committed state i.

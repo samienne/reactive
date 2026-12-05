@@ -37,6 +37,19 @@ PARAMETER_FIELDS = ("height", "mass", "gravity", "effort", "kp_scale",
                     "kd_scale", "body_count", "joint_count")
 
 
+def noise_seed(parameters):
+    """The motor noise seed of parameter block version 2, else None.
+
+    It follows the per joint fields as four 16-bit pieces, least
+    significant first."""
+    if len(parameters) < 8:
+        return None
+    at = 8 + 2 * int(parameters[6]) + 6 * int(parameters[7])
+    if len(parameters) < at + 4:
+        return None
+    return sum(int(parameters[at + i]) << (16 * i) for i in range(4))
+
+
 def goal_size(feet):
     """Goal row: stand height, swing foot, per foot present, dx, time to."""
     return 2 + 3 * feet
@@ -52,7 +65,8 @@ class Episode:
 
     goals and drives hold one row per state, window_goals and
     window_drives one per window; all are empty in a version 1 file, as
-    is parameters (the character block)."""
+    is parameters (the character block). noise_seed is None when the
+    block predates it."""
 
     def __init__(self):
         self.version = 0
@@ -70,6 +84,7 @@ class Episode:
         self.labels = {}
         self.parameter_version = 0
         self.parameters = ()
+        self.noise_seed = None
         self.states = []
         self.goals = []
         self.drives = []
@@ -107,6 +122,7 @@ def read_episode(path, header_only=False, rollouts=True):
         if ep.version >= 2:
             ep.parameter_version, count = _take(f, _PARAMETER_HEAD, path)
             ep.parameters = _take(f, struct.Struct("<%df" % count), path)
+            ep.noise_seed = noise_seed(ep.parameters)
         if header_only:
             return ep
         data = f.read()

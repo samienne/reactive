@@ -365,15 +365,27 @@ TEST(EpisodeTest, BipedGoalDriveAndParameterRows)
     EXPECT_EQ(-0.5f, driveRow[kKneeR]);
     EXPECT_EQ(1.5f, driveRow.back());
 
+    uint64_t const noiseSeed = 0xFEDCBA9876543210ull;
     std::vector<float> const parameters =
-        episodeParameters(model, 1.75, 0.5);
+        episodeParameters(model, 1.75, 0.5, noiseSeed);
     std::size_t const bodies = std::size_t(model.bodyCount);
     std::size_t const joints = std::size_t(model.jointCount);
-    ASSERT_EQ(8 + 2 * bodies + 6 * joints, parameters.size());
+    ASSERT_EQ(12 + 2 * bodies + 6 * joints, parameters.size());
     EXPECT_EQ(1.75f, parameters[0]);
     EXPECT_EQ(float(totalMass(model)), parameters[1]);
     EXPECT_EQ(0.5f, parameters[3]);
     EXPECT_EQ(float(model.bodyCount), parameters[6]);
     EXPECT_EQ(float(model.bones[0].length), parameters[8]);
     EXPECT_EQ(float(model.joints[0].strength), parameters[8 + 2 * bodies]);
+    EXPECT_EQ(noiseSeed, episodeNoiseSeed(parameters));
+
+    Episode written = sampleEpisode();
+    written.parameterVersion = kEpisodeParameterVersion;
+    written.parameters = parameters;
+    std::string const path = tempPath("episode_noise_seed.saep");
+    ASSERT_TRUE(writeEpisode(path, written));
+    Episode read;
+    ASSERT_TRUE(readEpisode(path, read));
+    std::remove(path.c_str());
+    EXPECT_EQ(noiseSeed, episodeNoiseSeed(read.parameters));
 }

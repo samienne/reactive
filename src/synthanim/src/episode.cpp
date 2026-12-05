@@ -272,7 +272,8 @@ namespace synthanim
 
     std::vector<float> episodeParameters(Model const& model,
         double height,
-        double effort)
+        double effort,
+        uint64_t noiseSeed)
     {
         EffortTone const tone = effortTone(effort);
         std::vector<float> block{ float(height),
@@ -302,7 +303,24 @@ namespace synthanim
                     float(joint.minAngle),
                     float(joint.maxAngle) });
         }
+        for (int piece = 0; piece < 4; ++piece)
+        {
+            block.push_back(float((noiseSeed >> (16 * piece)) & 0xFFFFu));
+        }
         return block;
+    }
+
+    uint64_t episodeNoiseSeed(std::vector<float> const& parameters)
+    {
+        std::size_t const at = std::size_t(8 + 2 * parameters[6]
+            + 6 * parameters[7]);
+        uint64_t seed = 0;
+        for (int piece = 0; piece < 4; ++piece)
+        {
+            seed |= uint64_t(parameters[at + std::size_t(piece)])
+                << (16 * piece);
+        }
+        return seed;
     }
 
     std::vector<float> episodeRow(Model const& model,
