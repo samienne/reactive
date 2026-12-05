@@ -51,6 +51,7 @@ DEFAULTS = {
     "full_log_first_failures": 5,
     "min_free_gb": 50.0,
     "episode_timeout_s": 600.0,
+    "weights": {},
 }
 
 OPERATIONAL = {
@@ -111,6 +112,8 @@ def search_args(config, cond, folder, full):
         "--quiet",
         "--record", os.path.join(folder, "episode.saep"),
     ]
+    for name, value in sorted(config["weights"].items()):
+        args += ["--weight", "%s=%r" % (name, value)]
     if full:
         args += ["--log", os.path.join(folder, "rollouts.rlog"),
                  "--out", os.path.join(folder, "episode.traj")]
@@ -148,6 +151,7 @@ class Runner:
                            "config": self.config}, f, indent=2)
         with open(os.path.join(self.out, "run.json")) as f:
             pinned_config = json.load(f)["config"]
+        pinned_config.setdefault("weights", {})
         keys = (set(pinned_config) | set(self.config)) - OPERATIONAL
         differ = sorted(k for k in keys
                         if pinned_config.get(k) != self.config.get(k))

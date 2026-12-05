@@ -186,6 +186,7 @@ the committed motion, not from the cost.
   unreadable record, marked with `failed.json` and skipped. A failed
   full-log rerun keeps the first record without the logs. A restart
   may change only the operational keys (`OPERATIONAL` in the script).
+  The `weights` key overrides cost weights by name (`--weight`).
   `tools/synthanim/dataset.py DIR` prints the label balance and the
   recovery rate by direction, effort and impulse.
 - Sampling. Stand task, 3 s; impulse uniform 6.3 to 33.6 N s (0.3 to
