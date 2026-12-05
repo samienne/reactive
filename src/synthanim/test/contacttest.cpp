@@ -18,7 +18,7 @@ TEST(SynthanimContact, standsWithRestControls)
     double const dt = 0.001;
 
     State state = restState(model, terrain);
-    double const x0 = state.q[0];
+    double settledX = 0.0;
     double settledY = 0.0;
     double maxDriftX = 0.0;
     double maxDriftY = 0.0;
@@ -30,10 +30,15 @@ TEST(SynthanimContact, standsWithRestControls)
         state = step(model, terrain, state, controls, dt, &info);
         ASSERT_FALSE(test::probesBelowGround(model, terrain, state)) << i;
         if (i == 500)
+        {
+            settledX = state.q[0];
             settledY = state.q[1];
+        }
         if (i > 500)
+        {
+            maxDriftX = std::max(maxDriftX, std::abs(state.q[0] - settledX));
             maxDriftY = std::max(maxDriftY, std::abs(state.q[1] - settledY));
-        maxDriftX = std::max(maxDriftX, std::abs(state.q[0] - x0));
+        }
         maxPitch = std::max(maxPitch, std::abs(state.q[2]));
         if (i > 200)
         {
@@ -44,7 +49,7 @@ TEST(SynthanimContact, standsWithRestControls)
     RecordProperty("maxDriftX", std::to_string(maxDriftX));
     RecordProperty("maxDriftY", std::to_string(maxDriftY));
     RecordProperty("maxPitch", std::to_string(maxPitch));
-    EXPECT_LT(maxDriftX, 0.02);
+    EXPECT_LT(maxDriftX, 0.01);
     EXPECT_LT(maxDriftY, 0.01);
     EXPECT_LT(maxPitch, 0.05);
     EXPECT_EQ(0, saturatedSteps);
