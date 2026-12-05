@@ -796,16 +796,16 @@ valid answers: a turn can start on either foot, a first step can come now
 or later. A network trained by plain regression averages them into mushy
 poses, sliding feet and hesitation.
 
-| Option                     | Good                        | Bad                      |
-|----------------------------|-----------------------------|--------------------------|
-| Plain MLP                  | simple, fast                | averages the answers     |
-| Gated mixture of experts   | sharp, phase-aware gaits;   | deterministic            |
-| (PFNN, MANN, DeepPhase)    | proven for game characters  |                          |
-| Conditional VAE            | a sampled latent picks one  | drift, needs care        |
-|                            | answer; variety             |                          |
-| Diffusion, flow matching   | best quality                | several passes per chunk |
-| Transformer                | history and sets            | heavier, little gain     |
-| Learned motion matching    | very cheap                  | tied to a database       |
+| Option                   | Good                      | Bad                |
+|--------------------------|---------------------------|--------------------|
+| Plain MLP                | simple, fast              | averages answers   |
+| Gated mixture of experts | sharp, phase-aware gaits; | deterministic      |
+| (PFNN, MANN, DeepPhase)  | proven for games          |                    |
+| Conditional VAE          | sampled latent picks one  | drift, needs care  |
+|                          | answer; variety           |                    |
+| Diffusion, flow matching | best quality              | several passes     |
+| Transformer              | history and sets          | heavier, small gain|
+| Learned motion matching  | very cheap                | tied to a database |
 
 Chosen: group encoders feeding a gated mixture of experts, with a small
 noise input trained the VAE way.
