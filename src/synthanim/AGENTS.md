@@ -11,7 +11,8 @@ are in `readme.md`; project-wide conventions are in the top-level `docs/`.
   `terrain.h` (data), `dynamics.h` (`step`, kinematics), `spline.h`,
   `cost.h`, `rollout.h`, `sampler.h`, `search.h`, `rolloutlog.h`,
   `random.h`, `stability.h` (margin of stability and per-run robustness
-  metrics, not costs).
+  metrics, not costs), `conditions.h` (push, reaction delay, motor
+  noise, robust evaluation).
 - `src/` — one `.cpp` per header.
 - `test/` — the `synthanimtest` unit tests; `testmodels.*` holds the shared
   test models and helpers.
@@ -79,13 +80,20 @@ purpose instead of using btl, so that the library stays independent.
   keeps any that score lower, and commits the first knot spacing of the
   best rollout's states. A fall inside that spacing commits up to the
   fallen state and ends the run.
-- `Search::setPush` disturbs the committed motion: each window's
-  committed part is re-simulated with the push before it is appended, and
-  only windows that start after the push's start time roll out with it,
-  so the search reacts to the push from the next window on but never
-  foresees it. Without a push the re-simulation reproduces the best
-  rollout's states bitwise. The rollout log does not record the push, so
-  `animview` ghosts of a window launched mid-push replay without it.
+- `Search::setConditions` (or `setPush`) disturbs the committed motion:
+  each window's committed part is re-simulated with the push and the
+  motor noise before it is appended. `knownPush` decides which windows
+  roll out with the push: by default those that start after its start
+  time; with a reaction delay D, those that start at or after onset + D,
+  and the window that contains onset + D is cut short there, so a window
+  starts exactly at that time. Without a push or noise the re-simulation
+  reproduces the best rollout's states bitwise. The committed noise has
+  its own seeded stream that runs across windows; a robust evaluation
+  draws K realisations per window (shared by every candidate of that
+  window, seeded by window and k), so robust rollouts are not
+  regenerable from the log and their ghosts are dropped. The goal record
+  logs the conditions, so ghosts of non-robust windows replay the push
+  as the planner knew it.
 - Each iteration mixes noise scales: sample `s` uses `sigma` times
   `sigmaScales[s % sigmaScaleCount]`. One scale of `sigma = 0.1` could not
   improve on the rest pose for the stand task (every perturbation was too
@@ -146,7 +154,7 @@ purpose instead of using btl, so that the library stays independent.
 ## Rollout log (`rolloutlog.cpp`)
 
 Binary, host byte order. The file starts with `SYNA`, then thirteen u32
-header fields in `RolloutLogHeader` order (version 6, byte-order mark
+header fields in `RolloutLogHeader` order (version 7, byte-order mark
 `0x01020304`, the `kMax*` constants, the term count and the encoded size of
 each record type). Then records follow, each a u32 tag (1 model, 2 goal,
 3 rollout), a u32 payload size and the payload. A payload is the record's

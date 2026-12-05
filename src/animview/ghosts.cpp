@@ -185,7 +185,9 @@ namespace animview
                 record.dt,
                 &goal.goal,
                 &goal.weights,
-                nullptr,
+                synthanim::knownPush(goal.conditions,
+                    record.start.time,
+                    record.dt),
             };
             synthanim::RolloutResult const result =
                 synthanim::rollout(input, workspace);

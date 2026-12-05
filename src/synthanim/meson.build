@@ -1,6 +1,7 @@
 threadsdep = dependency('threads')
 
 libsynthanim = static_library('synthanim',
+  'src/conditions.cpp',
   'src/cost.cpp',
   'src/dynamics.cpp',
   'src/model.cpp',
@@ -26,6 +27,7 @@ libsynthanimdep = declare_dependency(
 
 synthanimtest = executable('synthanimtest',
   'test/allocationtest.cpp',
+  'test/conditionstest.cpp',
   'test/contacttest.cpp',
   'test/dynamicstest.cpp',
   'test/modeltest.cpp',

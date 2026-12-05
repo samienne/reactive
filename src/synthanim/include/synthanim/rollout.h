@@ -1,5 +1,6 @@
 #pragma once
 
+#include "conditions.h"
 #include "cost.h"
 #include "dynamics.h"
 #include "model.h"
@@ -25,7 +26,9 @@ namespace synthanim
      * @brief One rollout.
      *
      * Simulates `steps` steps of dt from start, driven by the spline and
-     * pushed by push when it is not null. The pointers must outlive the
+     * pushed by push when it is not null. When noise and noiseState are
+     * both set, motor noise drawn from noiseState is added to the joint
+     * torques and noiseState advances. The pointers must outlive the
      * call.
      */
     struct RolloutInput
@@ -39,6 +42,8 @@ namespace synthanim
         Goal const* goal;
         CostWeights const* weights;
         Push const* push;
+        MotorNoise const* noise = nullptr;
+        MotorNoiseState* noiseState = nullptr;
     };
 
     /**

@@ -69,7 +69,7 @@ namespace
         synthanim::Model const model = synthanim::makeHumanBiped(1.75, 75);
         synthanim::Terrain const terrain = synthanim::flatTerrain();
         log.models.push_back({ model, terrain });
-        log.goals.push_back({ { 1.0, -1, 0.0, 0.0 }, {} });
+        log.goals.push_back({ { 1.0, -1, 0.0, 0.0 }, {}, {} });
         log.rollouts.push_back(record(log, 0, 0, 0.0, 1.0));
         double const costs[] = { 5.0, 1.0, 4.0, 2.0, 3.0 };
         for (uint32_t s = 0; s < 5; ++s)

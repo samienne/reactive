@@ -1,5 +1,6 @@
 #pragma once
 
+#include "conditions.h"
 #include "cost.h"
 #include "model.h"
 #include "rollout.h"
@@ -151,6 +152,14 @@ namespace synthanim
         void setPush(Push const& push);
 
         /**
+         * @brief Sets the disturbances and what the planner knows of them.
+         *
+         * With a reaction delay, the window in which the planner learns of
+         * the push is cut short so that the next one starts at that time.
+         */
+        void setConditions(Conditions const& conditions);
+
+        /**
          * @brief Searches from start for duration seconds of motion.
          *
          * Calls onIteration after every iteration. Stops early when the last
@@ -197,12 +206,17 @@ namespace synthanim
         {
             ControlSpline spline;
             RolloutResult result;
+            int simulated;
         };
 
         RolloutInput makeInput(State const& start,
             ControlSpline const& spline,
             int steps,
             Push const* push) const;
+        RolloutResult score(RolloutInput const& input,
+            int window,
+            Workspace& workspace,
+            int& simulated) const;
         void publish(Workspace const& workspace, RolloutResult const& result);
 
         Model model_;
@@ -213,8 +227,8 @@ namespace synthanim
         Proposal proposal_;
         RolloutPool& pool_;
         RolloutLog* log_;
-        bool hasPush_ = false;
-        Push push_{};
+        Conditions conditions_;
+        MotorNoiseState committedNoise_{};
         uint32_t modelId_ = 0;
         uint32_t goalId_ = 0;
         BestTrajectory best_;

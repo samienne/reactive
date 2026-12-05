@@ -1,5 +1,6 @@
 #pragma once
 
+#include "conditions.h"
 #include "cost.h"
 #include "model.h"
 #include "spline.h"
@@ -61,12 +62,13 @@ namespace synthanim
     };
 
     /**
-     * @brief The goal and weights a set of rollouts was scored with.
+     * @brief The goal, weights and conditions of a set of rollouts.
      */
     struct GoalRecord
     {
         Goal goal;
         CostWeights weights;
+        Conditions conditions;
     };
 
     /**
@@ -126,7 +128,9 @@ namespace synthanim
          *
          * @return Its id: the number of goal records written before it.
          */
-        uint32_t writeGoal(Goal const& goal, CostWeights const& weights);
+        uint32_t writeGoal(Goal const& goal,
+            CostWeights const& weights,
+            Conditions const& conditions = {});
 
         void writeRollout(RolloutRecord const& record);
 

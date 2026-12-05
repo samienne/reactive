@@ -6,11 +6,14 @@
 
 #include <Eigen/Core>
 
+#include <array>
+
 namespace synthanim
 {
     using DofMatrix = Eigen::
         Matrix<double, Eigen::Dynamic, Eigen::Dynamic, 0, kMaxDof, kMaxDof>;
     using DofVector = Eigen::Matrix<double, Eigen::Dynamic, 1, 0, kMaxDof, 1>;
+    using JointTorques = std::array<double, kMaxJoints>;
 
     /**
      * @brief An external force on one body's centre of mass.
@@ -89,6 +92,8 @@ namespace synthanim
      *
      * @param info When not null, receives what the step applied.
      * @param push When not null, its force at state.time is applied.
+     * @param jointTorque When not null, added to each joint's torque
+     * outside the strength limit.
      */
     State step(Model const& model,
         Terrain const& terrain,
@@ -96,7 +101,8 @@ namespace synthanim
         Controls const& controls,
         double dt,
         StepInfo* info = nullptr,
-        Push const* push = nullptr);
+        Push const* push = nullptr,
+        JointTorques const* jointTorque = nullptr);
 
     /**
      * @brief The kinematics of every body at the state.

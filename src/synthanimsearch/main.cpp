@@ -40,6 +40,7 @@ namespace
         double effort = kDefaultEffort;
         bool push = false;
         Push pushSpec{};
+        Conditions conditions;
         double curb = 0.0;
         bool close = true;
         int samples = 0;
@@ -66,6 +67,8 @@ namespace
             "         [--sigma R] [--sigma-scales A,B,...] [--horizon K]\n"
             "         [--duration T] [--no-close] [--effort E]\n"
             "         [--push T,DURATION,FX[,BODY]] [--curb H]\n"
+            "         [--reaction-delay D] [--motor-noise S]\n"
+            "         [--robust K] [--robust-mode mean|worst]\n"
             "         [--weight TERM=V]\n"
             "         [--log FILE] [--out FILE] [--out-stride K] [--quiet]\n"
             "         [--bench]\n");
@@ -143,6 +146,46 @@ namespace
                 options.pushSpec.duration = values[1];
                 options.pushSpec.force = { values[2], 0.0 };
                 options.pushSpec.body = values.size() > 3 ? int(values[3]) : 0;
+            }
+            else if (arg == "--reaction-delay")
+            {
+                options.conditions.reactionDelay = std::atof(argv[++i]);
+                if (!(options.conditions.reactionDelay >= 0.0))
+                {
+                    return false;
+                }
+            }
+            else if (arg == "--motor-noise")
+            {
+                options.conditions.motorNoise.scale = std::atof(argv[++i]);
+                if (!(options.conditions.motorNoise.scale >= 0.0))
+                {
+                    return false;
+                }
+            }
+            else if (arg == "--robust")
+            {
+                options.conditions.robustSamples = std::atoi(argv[++i]);
+                if (options.conditions.robustSamples < 1)
+                {
+                    return false;
+                }
+            }
+            else if (arg == "--robust-mode")
+            {
+                std::string const mode = argv[++i];
+                if (mode == "mean")
+                {
+                    options.conditions.robustMode = RobustMode::Mean;
+                }
+                else if (mode == "worst")
+                {
+                    options.conditions.robustMode = RobustMode::Worst;
+                }
+                else
+                {
+                    return false;
+                }
             }
             else if (arg == "--curb")
             {
@@ -666,10 +709,10 @@ int main(int argc, char** argv)
             shiftedBestProposal,
             pool,
             log.get());
-        if (options.push)
-        {
-            search.setPush(options.pushSpec);
-        }
+        Conditions conditions = options.conditions;
+        conditions.hasPush = options.push;
+        conditions.push = options.pushSpec;
+        search.setConditions(conditions);
 
         std::printf("task %s, %d threads, %d samples x %d iterations, "
                     "seed %llu\n",

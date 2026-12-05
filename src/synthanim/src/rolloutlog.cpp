@@ -11,7 +11,7 @@ namespace synthanim
     namespace
     {
         constexpr char kMagic[4] = { 'S', 'Y', 'N', 'A' };
-        constexpr uint32_t kVersion = 6;
+        constexpr uint32_t kVersion = 7;
         constexpr uint32_t kByteOrder = 0x01020304u;
         constexpr uint32_t kModelTag = 1;
         constexpr uint32_t kGoalTag = 2;
@@ -266,10 +266,39 @@ namespace synthanim
         }
 
         template <class A>
+        void fields(A& a, Push& push)
+        {
+            a(push.body);
+            a(push.force);
+            a(push.startTime);
+            a(push.duration);
+        }
+
+        template <class A>
+        void fields(A& a, MotorNoise& noise)
+        {
+            a(noise.scale);
+            a(noise.floorTorque);
+            a(noise.timeConstant);
+        }
+
+        template <class A>
+        void fields(A& a, Conditions& conditions)
+        {
+            a(conditions.hasPush);
+            a(conditions.push);
+            a(conditions.reactionDelay);
+            a(conditions.motorNoise);
+            a(conditions.robustSamples);
+            a(conditions.robustMode);
+        }
+
+        template <class A>
         void fields(A& a, GoalRecord& record)
         {
             a(record.goal);
             a(record.weights);
+            a(record.conditions);
         }
 
         template <class A>
@@ -391,9 +420,11 @@ namespace synthanim
         return modelCount_++;
     }
 
-    uint32_t RolloutLog::writeGoal(Goal const& goal, CostWeights const& weights)
+    uint32_t RolloutLog::writeGoal(Goal const& goal,
+        CostWeights const& weights,
+        Conditions const& conditions)
     {
-        GoalRecord record = { goal, weights };
+        GoalRecord record = { goal, weights, conditions };
         buffer_.clear();
         Writer writer{ buffer_ };
         writer(record);

@@ -8,6 +8,12 @@
 
 namespace synthanim
 {
+    namespace
+    {
+        constexpr uint32_t kRobustIteration = 0xFFFFFFFFu;
+        constexpr uint32_t kCommittedNoise = 0xFFFFFFFEu;
+    } // namespace
+
     void BestTrajectory::publish(std::shared_ptr<Trajectory const> trajectory)
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -133,7 +139,6 @@ namespace synthanim
         if (log_)
         {
             modelId_ = log_->writeModel(model_, terrain_);
-            goalId_ = log_->writeGoal(goal_, weights_);
         }
     }
 
@@ -164,8 +169,13 @@ namespace synthanim
 
     void Search::setPush(Push const& push)
     {
-        hasPush_ = true;
-        push_ = push;
+        conditions_.hasPush = true;
+        conditions_.push = push;
+    }
+
+    void Search::setConditions(Conditions const& conditions)
+    {
+        conditions_ = conditions;
     }
 
     RolloutInput Search::makeInput(State const& start,
@@ -182,6 +192,60 @@ namespace synthanim
             &goal_,
             &weights_,
             push };
+    }
+
+    RolloutResult Search::score(RolloutInput const& input,
+        int window,
+        Workspace& workspace,
+        int& simulated) const
+    {
+        int const samples = conditions_.robustSamples;
+        if (samples <= 1)
+        {
+            RolloutResult const result = rollout(input, workspace);
+            simulated = result.stepsRun;
+            return result;
+        }
+
+        RolloutResult combined{};
+        CostTerms sum{};
+        int longest = 0;
+        bool anyFell = false;
+        simulated = 0;
+        for (int k = 0; k < samples; ++k)
+        {
+            MotorNoiseState noise = startMotorNoise(seedFor(config_.seed,
+                uint32_t(window),
+                kRobustIteration,
+                uint32_t(k)));
+            RolloutInput noisy = input;
+            noisy.noise = &conditions_.motorNoise;
+            noisy.noiseState = &noise;
+            RolloutResult const result = rollout(noisy, workspace);
+            simulated += result.stepsRun;
+            for (std::size_t t = 0; t < kTermCount; ++t)
+            {
+                sum.value[t] += result.cost.value[t];
+            }
+            sum.total += result.cost.total;
+            if (k == 0 || result.cost.total > combined.cost.total)
+            {
+                combined = result;
+            }
+            longest = std::max(longest, result.stepsRun);
+            anyFell = anyFell || result.fell;
+        }
+        if (conditions_.robustMode == RobustMode::Mean)
+        {
+            for (std::size_t t = 0; t < kTermCount; ++t)
+            {
+                combined.cost.value[t] = sum.value[t] / samples;
+            }
+            combined.cost.total = sum.total / samples;
+        }
+        combined.stepsRun = longest;
+        combined.fell = anyFell;
+        return combined;
     }
 
     void Search::publish(Workspace const& workspace,
@@ -218,8 +282,11 @@ namespace synthanim
         committed_.reserve(std::size_t(totalSteps) + 1);
         slots_.resize(std::size_t(config_.samples));
         stepCount_ = 0;
+        committedNoise_ = startMotorNoise(
+            seedFor(config_.seed, kCommittedNoise, kCommittedNoise, 0));
         if (log_)
         {
+            goalId_ = log_->writeGoal(goal_, weights_, conditions_);
             windowRecords_.reserve(
                 std::size_t(1 + config_.iterations * config_.samples));
         }
@@ -269,16 +336,26 @@ namespace synthanim
             if (hasPrevious)
                 best.knots[0] = evaluate(previous, windowStart.time);
             clampToLimits(model_, best);
-            Push const* const actualPush = hasPush_ ? &push_ : nullptr;
-            Push const* const knownPush =
-                hasPush_ && push_.startTime + 0.5 * dt <= windowStart.time
-                ? &push_
-                : nullptr;
+            Push const* const actualPush =
+                conditions_.hasPush ? &conditions_.push : nullptr;
+            Push const* const known =
+                knownPush(conditions_, windowStart.time, dt);
+            int revealSteps = 0;
+            if (actualPush && !known && conditions_.reactionDelay >= 0.0)
+            {
+                double const reveal =
+                    actualPush->startTime + conditions_.reactionDelay;
+                revealSteps =
+                    int(std::lround((reveal - windowStart.time) / dt));
+            }
 
-            RolloutResult bestResult = rollout(
-                makeInput(windowStart, best, horizonSteps, knownPush),
-                workspace_);
-            stepCount_ += bestResult.stepsRun;
+            int simulated = 0;
+            RolloutResult bestResult = score(
+                makeInput(windowStart, best, horizonSteps, known),
+                window,
+                workspace_,
+                simulated);
+            stepCount_ += simulated;
             windowRecords_.clear();
             std::size_t finalRecord = 0;
             logRollout(window, 0, 0, false, windowStart, best, bestResult);
@@ -298,11 +375,13 @@ namespace synthanim
                             uint32_t(index + 1)) };
                         perturb(slot.spline, config_, index, rng);
                         clampToLimits(model_, slot.spline);
-                        slot.result = rollout(makeInput(windowStart,
-                                                  slot.spline,
-                                                  horizonSteps,
-                                                  knownPush),
-                            workspace);
+                        slot.result = score(makeInput(windowStart,
+                                                slot.spline,
+                                                horizonSteps,
+                                                known),
+                            window,
+                            workspace,
+                            slot.simulated);
                     });
 
                 int chosen = -1;
@@ -310,7 +389,7 @@ namespace synthanim
                 for (int i = 0; i < config_.samples; ++i)
                 {
                     Slot const& slot = slots_[std::size_t(i)];
-                    stepCount_ += slot.result.stepsRun;
+                    stepCount_ += slot.simulated;
                     if (slot.result.cost.total < bestCost)
                     {
                         chosen = i;
@@ -336,12 +415,14 @@ namespace synthanim
                 if (chosen >= 0)
                 {
                     best = slots_[std::size_t(chosen)].spline;
-                    bestResult = rollout(makeInput(windowStart,
-                                             best,
-                                             horizonSteps,
-                                             knownPush),
-                        workspace_);
-                    stepCount_ += bestResult.stepsRun;
+                    bestResult = score(makeInput(windowStart,
+                                           best,
+                                           horizonSteps,
+                                           known),
+                        window,
+                        workspace_,
+                        simulated);
+                    stepCount_ += simulated;
                     publish(workspace_, bestResult);
                 }
 
@@ -365,15 +446,21 @@ namespace synthanim
             }
 
             int const remaining = totalSteps - (int(committed_.size()) - 1);
-            int const commit =
+            int commit =
                 std::min({ stepsPerKnot, remaining, bestResult.stepsRun });
+            if (revealSteps > 0)
+            {
+                commit = std::min(commit, revealSteps);
+            }
             if (commit <= 0)
             {
                 break;
             }
-            RolloutResult const part = rollout(
-                makeInput(windowStart, best, commit, actualPush),
-                workspace_);
+            RolloutInput actual =
+                makeInput(windowStart, best, commit, actualPush);
+            actual.noise = &conditions_.motorNoise;
+            actual.noiseState = &committedNoise_;
+            RolloutResult const part = rollout(actual, workspace_);
             stepCount_ += part.stepsRun;
             committed_.insert(committed_.end(),
                 workspace_.states.begin() + 1,

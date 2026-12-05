@@ -284,7 +284,8 @@ namespace synthanim
         Controls const& controls,
         double dt,
         StepInfo* info,
-        Push const* push)
+        Push const* push,
+        JointTorques const* jointTorque)
     {
         Kinematics const kin = computeKinematics(model, state);
         int const n = kin.dofCount;
@@ -309,6 +310,13 @@ namespace synthanim
                 {
                     baseForce(jac.dof[i]) += dot(jac.column[i], f);
                 }
+            }
+        }
+        if (jointTorque)
+        {
+            for (int j = 0; j < model.jointCount; ++j)
+            {
+                baseForce(rootDofs + j) += (*jointTorque)[std::size_t(j)];
             }
         }
 
