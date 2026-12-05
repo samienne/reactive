@@ -24,7 +24,13 @@ namespace synthanim
         while (result.stepsRun < input.steps)
         {
             Controls const controls = evaluate(spline, state.time);
-            state = step(model, terrain, state, controls, input.dt, &info);
+            state = step(model,
+                terrain,
+                state,
+                controls,
+                input.dt,
+                &info,
+                input.push);
             ++result.stepsRun;
             workspace.states[result.stepsRun] = state;
 

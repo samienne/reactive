@@ -157,9 +157,16 @@ namespace synthanim
         return stepCount_;
     }
 
+    void Search::setPush(Push const& push)
+    {
+        hasPush_ = true;
+        push_ = push;
+    }
+
     RolloutInput Search::makeInput(State const& start,
         ControlSpline const& spline,
-        int steps) const
+        int steps,
+        Push const* push) const
     {
         return { &model_,
             &terrain_,
@@ -168,7 +175,8 @@ namespace synthanim
             steps,
             config_.dt,
             &goal_,
-            &weights_ };
+            &weights_,
+            push };
     }
 
     void Search::publish(Workspace const& workspace,
@@ -254,9 +262,15 @@ namespace synthanim
             if (hasPrevious)
                 best.knots[0] = evaluate(previous, windowStart.time);
             clampToLimits(model_, best);
+            Push const* const actualPush = hasPush_ ? &push_ : nullptr;
+            Push const* const knownPush =
+                hasPush_ && push_.startTime + 0.5 * dt <= windowStart.time
+                ? &push_
+                : nullptr;
 
-            RolloutResult bestResult =
-                rollout(makeInput(windowStart, best, horizonSteps), workspace_);
+            RolloutResult bestResult = rollout(
+                makeInput(windowStart, best, horizonSteps, knownPush),
+                workspace_);
             stepCount_ += bestResult.stepsRun;
             windowRecords_.clear();
             std::size_t finalRecord = 0;
@@ -277,8 +291,10 @@ namespace synthanim
                             uint32_t(index + 1)) };
                         perturb(slot.spline, config_, index, rng);
                         clampToLimits(model_, slot.spline);
-                        slot.result = rollout(
-                            makeInput(windowStart, slot.spline, horizonSteps),
+                        slot.result = rollout(makeInput(windowStart,
+                                                  slot.spline,
+                                                  horizonSteps,
+                                                  knownPush),
                             workspace);
                     });
 
@@ -313,9 +329,11 @@ namespace synthanim
                 if (chosen >= 0)
                 {
                     best = slots_[std::size_t(chosen)].spline;
-                    bestResult =
-                        rollout(makeInput(windowStart, best, horizonSteps),
-                            workspace_);
+                    bestResult = rollout(makeInput(windowStart,
+                                             best,
+                                             horizonSteps,
+                                             knownPush),
+                        workspace_);
                     stepCount_ += bestResult.stepsRun;
                     publish(workspace_, bestResult);
                 }
@@ -346,12 +364,13 @@ namespace synthanim
             {
                 break;
             }
+            RolloutResult const part = rollout(
+                makeInput(windowStart, best, commit, actualPush),
+                workspace_);
+            stepCount_ += part.stepsRun;
             committed_.insert(committed_.end(),
                 workspace_.states.begin() + 1,
-                workspace_.states.begin() + 1 + commit);
-            RolloutResult const part =
-                rollout(makeInput(windowStart, best, commit), workspace_);
-            stepCount_ += part.stepsRun;
+                workspace_.states.begin() + 1 + part.stepsRun);
             for (std::size_t t = 0; t < kTermCount; ++t)
             {
                 committedCost_.value[t] += part.cost.value[t];

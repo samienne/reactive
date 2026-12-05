@@ -54,6 +54,7 @@ namespace
                     r.dt,
                     &goal.goal,
                     &goal.weights,
+                    nullptr,
                 },
                 workspace);
         r.stepsRun = result.stepsRun;

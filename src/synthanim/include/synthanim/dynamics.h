@@ -13,6 +13,25 @@ namespace synthanim
     using DofVector = Eigen::Matrix<double, Eigen::Dynamic, 1, 0, kMaxDof, 1>;
 
     /**
+     * @brief An external force on one body's centre of mass.
+     *
+     * Acts during the steps that start in [startTime, startTime +
+     * duration).
+     */
+    struct Push
+    {
+        int body;
+        Vec2 force;
+        double startTime;
+        double duration;
+    };
+
+    /**
+     * @brief The push's force at the time; zero outside its interval.
+     */
+    Vec2 pushForce(Push const& push, double time);
+
+    /**
      * @brief Per-contact-point result of a step.
      *
      * Forces are in newtons along the terrain normal and tangent; the
@@ -69,13 +88,15 @@ namespace synthanim
      * controls.target through their PD gains, limited by strength.
      *
      * @param info When not null, receives what the step applied.
+     * @param push When not null, its force at state.time is applied.
      */
     State step(Model const& model,
         Terrain const& terrain,
         State const& state,
         Controls const& controls,
         double dt,
-        StepInfo* info = nullptr);
+        StepInfo* info = nullptr,
+        Push const* push = nullptr);
 
     /**
      * @brief The kinematics of every body at the state.

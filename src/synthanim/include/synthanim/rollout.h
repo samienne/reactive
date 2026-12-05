@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cost.h"
+#include "dynamics.h"
 #include "model.h"
 #include "spline.h"
 #include "state.h"
@@ -23,8 +24,9 @@ namespace synthanim
     /**
      * @brief One rollout.
      *
-     * Simulates `steps` steps of dt from start, driven by the spline. The
-     * pointers must outlive the call.
+     * Simulates `steps` steps of dt from start, driven by the spline and
+     * pushed by push when it is not null. The pointers must outlive the
+     * call.
      */
     struct RolloutInput
     {
@@ -36,6 +38,7 @@ namespace synthanim
         double dt;
         Goal const* goal;
         CostWeights const* weights;
+        Push const* push;
     };
 
     /**

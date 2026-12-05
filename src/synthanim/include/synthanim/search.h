@@ -143,6 +143,14 @@ namespace synthanim
             RolloutLog* log);
 
         /**
+         * @brief Pushes the committed motion with push.
+         *
+         * Only windows that start after the push's start time roll out
+         * with it, so the search reacts to the push but cannot foresee it.
+         */
+        void setPush(Push const& push);
+
+        /**
          * @brief Searches from start for duration seconds of motion.
          *
          * Calls onIteration after every iteration. Stops early when the last
@@ -186,7 +194,8 @@ namespace synthanim
 
         RolloutInput makeInput(State const& start,
             ControlSpline const& spline,
-            int steps) const;
+            int steps,
+            Push const* push) const;
         void publish(Workspace const& workspace, RolloutResult const& result);
 
         Model model_;
@@ -197,6 +206,8 @@ namespace synthanim
         Proposal proposal_;
         RolloutPool& pool_;
         RolloutLog* log_;
+        bool hasPush_ = false;
+        Push push_{};
         uint32_t modelId_ = 0;
         uint32_t goalId_ = 0;
         BestTrajectory best_;

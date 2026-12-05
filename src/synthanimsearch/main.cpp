@@ -37,6 +37,9 @@ namespace
         int seeds = 1;
         double duration = 0.0;
         double effort = kDefaultEffort;
+        bool push = false;
+        Push pushSpec{};
+        double curb = 0.0;
         bool close = true;
         int samples = 0;
         int iterations = 16;
@@ -58,6 +61,7 @@ namespace
             "         [--seed S] [--seeds N] [--samples N] [--iterations N]\n"
             "         [--sigma R] [--sigma-scales A,B,...] [--horizon K]\n"
             "         [--duration T] [--no-close] [--effort E]\n"
+            "         [--push T,DURATION,FX[,BODY]] [--curb H]\n"
             "         [--weight TERM=V]\n"
             "         [--log FILE] [--out FILE] [--out-stride K] [--quiet]\n"
             "         [--bench]\n");
@@ -116,6 +120,29 @@ namespace
                 {
                     return false;
                 }
+            }
+            else if (arg == "--push")
+            {
+                std::stringstream list(argv[++i]);
+                std::string item;
+                std::vector<double> values;
+                while (std::getline(list, item, ','))
+                {
+                    values.push_back(std::atof(item.c_str()));
+                }
+                if (values.size() < 3 || values.size() > 4 || values[1] <= 0.0)
+                {
+                    return false;
+                }
+                options.push = true;
+                options.pushSpec.startTime = values[0];
+                options.pushSpec.duration = values[1];
+                options.pushSpec.force = { values[2], 0.0 };
+                options.pushSpec.body = values.size() > 3 ? int(values[3]) : 0;
+            }
+            else if (arg == "--curb")
+            {
+                options.curb = std::atof(argv[++i]);
             }
             else if (arg == "--samples")
             {
@@ -212,6 +239,27 @@ namespace
             }
         }
         return nullptr;
+    }
+
+    // A box from the middle of the rest feet, under the toes for a positive
+    // height and under the heels for a negative one.
+    Terrain curbTerrain(Model const& model, double height)
+    {
+        Terrain terrain = flatTerrain();
+        State const rest = restState(model, terrain);
+        double const middle = 0.5
+            * (pointPosition(model, rest, model.contacts[0]).x
+                + pointPosition(model, rest, model.contacts[1]).x);
+        terrain.boxCount = 1;
+        if (height > 0.0)
+        {
+            terrain.boxes[0] = { { middle, -1.0 }, { middle + 2.0, height } };
+        }
+        else
+        {
+            terrain.boxes[0] = { { middle - 2.0, -1.0 }, { middle, -height } };
+        }
+        return terrain;
     }
 
     State settledStart(Model const& model, Terrain const& terrain)
@@ -440,12 +488,21 @@ int main(int argc, char** argv)
     EffortTone const tone = effortTone(options.effort);
     Model model = makeHumanBiped(kHeight, kMass);
     applyEffort(model, tone);
-    Terrain const terrain = flatTerrain();
+    if (options.push
+        && (options.pushSpec.body < 0
+            || options.pushSpec.body >= model.bodyCount))
+    {
+        std::fprintf(stderr, "invalid push body\n");
+        return 2;
+    }
+    Terrain const flat = flatTerrain();
+    Terrain const terrain =
+        options.curb != 0.0 ? curbTerrain(model, options.curb) : flat;
     if (options.bench)
         return runBench(model, terrain);
 
     State const start = settledStart(model, terrain);
-    Goal goal = { centerOfMass(model, restState(model, terrain)).y,
+    Goal goal = { centerOfMass(model, restState(model, flat)).y,
         -1,
         0.0,
         0.0 };
@@ -559,6 +616,10 @@ int main(int argc, char** argv)
             shiftedBestProposal,
             pool,
             log.get());
+        if (options.push)
+        {
+            search.setPush(options.pushSpec);
+        }
 
         std::printf("task %s, %d threads, %d samples x %d iterations, "
                     "seed %llu\n",

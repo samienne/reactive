@@ -221,6 +221,54 @@ TEST(SynthanimDynamics, linearMomentumErrorIsFirstOrderInDt)
     EXPECT_LT(fine / coarse, 0.15);
 }
 
+TEST(SynthanimDynamics, pushForceOnlyInItsInterval)
+{
+    Push const push = { 0, { 300.0, -20.0 }, 0.5, 0.1 };
+    EXPECT_EQ(0.0, pushForce(push, 0.499).x);
+    EXPECT_EQ(300.0, pushForce(push, 0.5).x);
+    EXPECT_EQ(-20.0, pushForce(push, 0.55).y);
+    EXPECT_EQ(0.0, pushForce(push, 0.6).x);
+    EXPECT_EQ(0.0, pushForce(push, 0.6).y);
+}
+
+TEST(SynthanimDynamics, pushAddsItsImpulseOnlyInItsWindow)
+{
+    Model model = makeHumanBiped();
+    model.gravity = 0.0;
+    Terrain const terrain = flatTerrain(-1.0e9);
+    Controls const controls = restControls(model);
+    double const dt = 0.001;
+    double const mass = totalMass(model);
+    Push const push = { 0, { 300.0, 0.0 }, 0.0505, 0.02 };
+
+    State state = restState(model, flatTerrain());
+    State unpushed = state;
+    for (int i = 0; i < 100; ++i)
+    {
+        Vec2 const before = mass * comVelocity(model, state);
+        bool const inWindow = pushForce(push, state.time).x != 0.0;
+        state = step(model, terrain, state, controls, dt, nullptr, &push);
+        unpushed = step(model, terrain, unpushed, controls, dt);
+        Vec2 const change = mass * comVelocity(model, state) - before;
+        if (inWindow)
+        {
+            EXPECT_NEAR(300.0 * dt, change.x, 0.01 * 300.0 * dt) << i;
+        }
+        else
+        {
+            EXPECT_NEAR(0.0, change.x, 1e-3 * 300.0 * dt) << i;
+        }
+        if (state.time < push.startTime)
+        {
+            ASSERT_EQ(0,
+                std::memcmp(&state, &unpushed, sizeof(State)))
+                << i;
+        }
+    }
+    Vec2 const momentum = mass * comVelocity(model, state);
+    EXPECT_NEAR(300.0 * 0.02, momentum.x, 0.01 * 300.0 * 0.02);
+}
+
 TEST(SynthanimDynamics, stepIsDeterministic)
 {
     Model const model = makeHumanBiped();

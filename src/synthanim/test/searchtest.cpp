@@ -43,7 +43,8 @@ namespace
                 steps,
                 0.001,
                 &goal,
-                &weights };
+                &weights,
+                nullptr };
         }
 
         static SamplerConfig makeConfig()
@@ -546,7 +547,8 @@ TEST(SynthanimSearch, logRoundTripsAndRegeneratesRollouts)
         record.steps,
         record.dt,
         &goal.goal,
-        &goal.weights };
+        &goal.weights,
+        nullptr };
     RolloutResult const result = rollout(input, workspace);
     EXPECT_EQ(record.stepsRun, result.stepsRun);
     EXPECT_EQ(0, std::memcmp(&record.end, &result.end, sizeof(State)));

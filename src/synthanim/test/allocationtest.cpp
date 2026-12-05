@@ -251,7 +251,15 @@ TEST(SynthanimAllocation, rolloutDoesNotAllocateAfterSetup)
     workspace.states.resize(801);
 
     long const before = g_allocations.load();
-    rollout({ &model, &terrain, start, &spline, 800, 0.001, &goal, &weights },
+    rollout({ &model,
+                &terrain,
+                start,
+                &spline,
+                800,
+                0.001,
+                &goal,
+                &weights,
+                nullptr },
         workspace);
     EXPECT_EQ(0, g_allocations.load() - before);
 }

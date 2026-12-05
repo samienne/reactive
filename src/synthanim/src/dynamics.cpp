@@ -193,6 +193,15 @@ namespace synthanim
         return pointVelocity(computeKinematics(model, state), point);
     }
 
+    Vec2 pushForce(Push const& push, double time)
+    {
+        if (time >= push.startTime && time < push.startTime + push.duration)
+        {
+            return push.force;
+        }
+        return { 0.0, 0.0 };
+    }
+
     Vec2 bodyCom(Model const& model, Kinematics const& kin, int body)
     {
         return pointPosition(kin, { body, localCom(model.bones[body]) });
@@ -274,7 +283,8 @@ namespace synthanim
         State const& state,
         Controls const& controls,
         double dt,
-        StepInfo* info)
+        StepInfo* info,
+        Push const* push)
     {
         Kinematics const kin = computeKinematics(model, state);
         int const n = kin.dofCount;
@@ -287,6 +297,20 @@ namespace synthanim
         DofMatrix baseMatrix;
         DofVector baseForce;
         assemble(model, kin, baseMatrix, &baseForce);
+        if (push)
+        {
+            Vec2 const f = pushForce(*push, state.time);
+            if (f.x != 0.0 || f.y != 0.0)
+            {
+                Vec2 const p = bodyCom(model, kin, push->body);
+                PointJacobian const jac =
+                    pointJacobian(model, kin, push->body, p);
+                for (int i = 0; i < jac.count; ++i)
+                {
+                    baseForce(jac.dof[i]) += dot(jac.column[i], f);
+                }
+            }
+        }
 
         std::array<double, kMaxJoints> pdDiagonal;
         std::array<double, kMaxJoints> pdForce;

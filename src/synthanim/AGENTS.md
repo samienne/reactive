@@ -78,6 +78,13 @@ purpose instead of using btl, so that the library stays independent.
   keeps any that score lower, and commits the first knot spacing of the
   best rollout's states. A fall inside that spacing commits up to the
   fallen state and ends the run.
+- `Search::setPush` disturbs the committed motion: each window's
+  committed part is re-simulated with the push before it is appended, and
+  only windows that start after the push's start time roll out with it,
+  so the search reacts to the push from the next window on but never
+  foresees it. Without a push the re-simulation reproduces the best
+  rollout's states bitwise. The rollout log does not record the push, so
+  `animview` ghosts of a window launched mid-push replay without it.
 - Each iteration mixes noise scales: sample `s` uses `sigma` times
   `sigmaScales[s % sigmaScaleCount]`. One scale of `sigma = 0.1` could not
   improve on the rest pose for the stand task (every perturbation was too
