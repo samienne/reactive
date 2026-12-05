@@ -252,12 +252,11 @@ namespace synthanim
      *
      * The toes hinge on the rear foot at the ball (the
      * metatarsophalangeal joint), which is passive: a spring toward 0 with
-     * no actuator. The toe bodies and joints come after the legs, so the
-     * leg indices are those of a foot without toes. Contacts are heel,
-     * ball and toe tip of the left foot, then of the right foot. Fall
-     * probes are the pelvis, the head and both knees. Hip flexion is
-     * positive, the knee flexes negative, and ankle and toe dorsiflexion
-     * are positive.
+     * no actuator. The toe bodies and joints come after both legs.
+     * Contacts are heel, ball and toe tip of the left foot, then of the
+     * right foot. Fall probes are the pelvis, the head and both knees. Hip
+     * flexion is positive, the knee flexes negative, and ankle and toe
+     * dorsiflexion are positive.
      *
      * @param height Standing height in metres.
      * @param mass Total mass in kg.

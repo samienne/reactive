@@ -1,6 +1,6 @@
 # synthanim — agent notes
 
-*Last verified against `7fe80727` plus uncommitted work (2026-12-05).*
+*Last verified against `9b783172` (2026-12-05).*
 
 Planar biped simulation and a sampling search over joint controls. Concepts
 are in `readme.md`; project-wide conventions are in the top-level `docs/`.
@@ -42,11 +42,11 @@ purpose instead of using btl, so that the library stays independent.
   toe segment hinged at the ball. The toe joint (`kMtpL`, `kMtpR`) has
   no actuator (zero strength, `isActuated` false): a passive spring
   `Joint::stiffness` toward 0 and damping, limits -0.35 to 1.05 rad. The
-  toe bodies and joints come after both legs, so the leg indices did not
-  move. The toes take 20% of the foot mass; the rear foot's centre of
-  mass and inertia are set so that the straight foot keeps the old
-  foot's. `synthanimsearch` zeroes the sampling sigma of passive joints,
-  and the cost and the motor noise skip them.
+  toe bodies and joints come after both legs. The toes take 20% of the
+  foot mass; the rear foot's centre of mass and inertia are set so that
+  the straight foot has those of a rigid foot. `synthanimsearch` zeroes
+  the sampling sigma of passive joints, and the cost and the motor noise
+  skip them.
 - `effortTone` blends the biped's rest pose, PD gain scales and effort
   cost scale from relaxed (0) to tense (1); `applyEffort` writes it into a
   `makeHumanBiped` model. `kDefaultEffort` (0.25) reproduces the model

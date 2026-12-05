@@ -12,7 +12,6 @@ using namespace synthanim;
 
 namespace
 {
-    // One dof, no contacts: the features are v, margin, support, effort.
     char const* const kTinyNet = "synthanim-valuenet 1\n"
                                  "dofs 1 contacts 0 inputs 4\n"
                                  "mean 0 0 0 0\n"

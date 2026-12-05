@@ -77,8 +77,6 @@ namespace animview
             return i < shape.bones.size() && i < pose.bones.size();
         }
 
-        // Heel, ball and toe tip: the ends of the rear foot's sole and the
-        // front end of the toe's.
         std::vector<ase::Vector3f> solePoints(
                 r3::SkeletonShape const& shape,
                 r3::Pose const& pose,

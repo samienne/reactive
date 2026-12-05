@@ -53,8 +53,8 @@ namespace synthanim
      * OUT x IN weights row by row and OUT biases. Inputs are normalised
      * as (x - mean) / std.
      *
-     * evaluate does not allocate; it writes member scratch buffers, so
-     * one instance must not be evaluated from two threads at once.
+     * evaluate does not allocate and is not thread-safe: use one instance
+     * per thread.
      */
     class ValueNet
     {

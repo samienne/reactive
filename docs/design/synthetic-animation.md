@@ -306,7 +306,7 @@ and keeps the one with the lowest committed cost: each window's committed
 part rolled out again on its own and summed, with a fall charged to the
 end of the duration. It compares runs of one task and duration.
 
-Every rollout goes to a binary log (`--log`), version 5: model, goal with
+Every rollout goes to a binary log (`--log`), version 8: model, goal with
 all cost weights, and per-rollout records flagged fell, improved and
 final. With several seeds only the best seed's log is kept. `--out`
 writes the committed motion as a trajectory file.
@@ -373,8 +373,9 @@ torso by default) horizontally. The push acts on the committed motion
 only: each window's committed part is re-simulated with it, and the
 rollouts include it only from the first window that starts after its
 onset. The planner cannot foresee a push, and with 0.1 s windows it
-reacts 0 to 0.1 s after the onset (see `--reaction-delay` below). `--curb H` puts a box of height H
-under the front half of the feet (H > 0) or the back half (H < 0).
+reacts 0 to 0.1 s after the onset (see `--reaction-delay` below).
+`--curb H` puts a box of height H under the front half of the feet
+(H > 0) or the back half (H < 0).
 A slope is not built: the terrain is a flat floor plus boxes, and a
 sloped floor would change the rollout log, the trajectory header and
 the viewer.
@@ -469,7 +470,7 @@ voluntary decisions about 200 ms (not modelled).
 - `--robust K [--robust-mode mean|worst]`: each candidate is scored
   over K noise realisations, shared by all candidates of a window; it
   costs K times the rollouts.
-- The rollout log (version 7) records the push and these settings.
+- The rollout log (since version 7) records the push and these settings.
 
 Seed 5, stand, 2 s (the driver default; stricter than the 3 s table
 above, where the same push recovers), 0.1 s torso push forward at 1.0

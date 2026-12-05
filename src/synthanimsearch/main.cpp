@@ -317,8 +317,6 @@ namespace
         return nullptr;
     }
 
-    // A box from the middle of the rest feet, under the toes for a positive
-    // height and under the heels for a negative one.
     Terrain curbTerrain(Model const& model, double height)
     {
         Terrain terrain = flatTerrain();

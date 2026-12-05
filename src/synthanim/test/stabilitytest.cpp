@@ -148,7 +148,6 @@ TEST(StabilityTest, HeelOffSupportRunsFromBallToToeTip)
     ASSERT_GT(heel.y, ball.y + 0.05);
     ASSERT_NEAR(ball.y, tip.y, 1e-9);
 
-    // Move the body so that ball and toe tip just touch the floor.
     state.q[1] -= ball.y;
     Support const support =
         supportOf(model, terrain, computeKinematics(model, state), 1e-6);

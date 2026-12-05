@@ -39,10 +39,9 @@ namespace synthanim
      * active contacts below kMarginThreshold, and kMarginOutside times the
      * squared margin when it is outside. contactMargin charges, for the
      * active rear-foot contacts of every foot but the swingFoot, the
-     * squared
-     * shortfall of the normal force below kLiftForce times the body weight
-     * as a fraction of it, plus the squared excess of tangent over mu
-     * times normal force above kSlipRatio, over 1 - kSlipRatio.
+     * squared shortfall of the normal force below kLiftForce times the
+     * body weight as a fraction of it, plus the squared excess of tangent
+     * over mu times normal force above kSlipRatio, over 1 - kSlipRatio.
      */
     struct CostWeights
     {
