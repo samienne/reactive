@@ -94,6 +94,7 @@ namespace synthanim
      * @param push When not null, its force at state.time is applied.
      * @param jointTorque When not null, added to each joint's torque
      * outside the strength limit.
+     * @param extraPush When not null, applied like push, on top of it.
      */
     State step(Model const& model,
         Terrain const& terrain,
@@ -102,7 +103,8 @@ namespace synthanim
         double dt,
         StepInfo* info = nullptr,
         Push const* push = nullptr,
-        JointTorques const* jointTorque = nullptr);
+        JointTorques const* jointTorque = nullptr,
+        Push const* extraPush = nullptr);
 
     /**
      * @brief The kinematics of every body at the state.

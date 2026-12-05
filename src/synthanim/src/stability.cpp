@@ -28,6 +28,54 @@ namespace synthanim
                 support.height /= count;
             }
         }
+
+        State replayStep(Model const& model,
+            Terrain const& terrain,
+            Conditions const& conditions,
+            State const& state,
+            Controls const& controls,
+            double dt,
+            MotorNoiseState& noise,
+            Push const* bump)
+        {
+            Push const* const push =
+                conditions.hasPush ? &conditions.push : nullptr;
+            if (!(conditions.motorNoise.scale > 0.0))
+            {
+                return step(model,
+                    terrain,
+                    state,
+                    controls,
+                    dt,
+                    nullptr,
+                    push,
+                    nullptr,
+                    bump);
+            }
+            JointTorques torque = nextMotorNoise(conditions.motorNoise,
+                noise,
+                model.jointCount,
+                dt);
+            for (int j = 0; j < model.jointCount; ++j)
+            {
+                if (!isActuated(model.joints[j]))
+                {
+                    torque[std::size_t(j)] = 0.0;
+                }
+            }
+            StepInfo info;
+            State const next = step(model,
+                terrain,
+                state,
+                controls,
+                dt,
+                &info,
+                push,
+                &torque,
+                bump);
+            noise.torque = info.actuatorTorque;
+            return next;
+        }
     } // namespace
 
     Support supportOf(Model const& model, StepInfo const& info)
@@ -152,7 +200,8 @@ namespace synthanim
         std::vector<State> const& states,
         std::vector<Controls> const& controls,
         Push const& push,
-        double duration)
+        double duration,
+        Conditions const& conditions)
     {
         BumpResult result{ false, 0.0, 0.0, 0.0 };
         if (states.size() < 2 || controls.empty())
@@ -168,14 +217,45 @@ namespace synthanim
         }
         int const steps = int(std::lround(duration / dt));
         int const pushSteps = int(std::lround(push.duration / dt));
-        State reference = states[start];
+        bool const noisy = conditions.motorNoise.scale > 0.0;
+        MotorNoiseState noise = startCommittedNoise(conditions);
+        State reference = noisy ? states.front() : states[start];
+        if (noisy)
+        {
+            for (std::size_t i = 0; i < start; ++i)
+            {
+                reference = replayStep(model,
+                    terrain,
+                    conditions,
+                    reference,
+                    controls[std::min(i, controls.size() - 1)],
+                    dt,
+                    noise,
+                    nullptr);
+            }
+        }
         State pushed = reference;
+        MotorNoiseState pushedNoise = noise;
         for (int i = 0; i < steps; ++i)
         {
             Controls const& c =
                 controls[std::min(start + i, controls.size() - 1)];
-            reference = step(model, terrain, reference, c, dt);
-            pushed = step(model, terrain, pushed, c, dt, nullptr, &push);
+            reference = replayStep(model,
+                terrain,
+                conditions,
+                reference,
+                c,
+                dt,
+                noise,
+                nullptr);
+            pushed = replayStep(model,
+                terrain,
+                conditions,
+                pushed,
+                c,
+                dt,
+                pushedNoise,
+                &push);
             double const deviation = std::abs(
                 centerOfMass(model, pushed).x
                 - centerOfMass(model, reference).x);

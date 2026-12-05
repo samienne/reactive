@@ -150,7 +150,8 @@ purpose instead of using btl, so that the library stays independent.
   `contactMargin` charges rear-foot stance contacts near lift-off or near
   the friction cone's edge. `Search::committedControls` keeps the controls
   of every committed step so that `bumpTest` can replay the plan with a
-  push and no re-planning, which measures what the PD stiffness alone
+  push and no re-planning, in the run's conditions (its push and
+  committed noise realisation), which measures what the PD stiffness alone
   absorbs.
 - `Search::committedCost` scores the committed motion: each window's
   committed part is rolled out once more on its own and the terms summed

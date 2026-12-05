@@ -1,5 +1,6 @@
 #pragma once
 
+#include "conditions.h"
 #include "dynamics.h"
 #include "model.h"
 #include "state.h"
@@ -117,11 +118,17 @@ namespace synthanim
      * and run for duration seconds; controls[i] drives the step from
      * states[i], holding the last controls past the end. A fall stops the
      * pushed replay and leaves peak and residual at the fall.
+     *
+     * Both replays have the run's push and its committed motor noise
+     * realisation from conditions, so push is their only difference.
+     * With motor noise they replay from states.front() to the start, to
+     * reach the realisation's state there.
      */
     BumpResult bumpTest(Model const& model,
         Terrain const& terrain,
         std::vector<State> const& states,
         std::vector<Controls> const& controls,
         Push const& push,
-        double duration);
+        double duration,
+        Conditions const& conditions = {});
 } // namespace synthanim

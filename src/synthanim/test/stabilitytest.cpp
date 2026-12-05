@@ -104,6 +104,33 @@ TEST(StabilityTest, BumpTestWithoutForceDoesNotDeviate)
     EXPECT_GE(bumped.peak, bumped.initial);
 }
 
+TEST(StabilityTest, BumpTestReplaysTheRunsPushAndNoise)
+{
+    Model const model = makeHumanBiped();
+    Terrain const terrain = flatTerrain();
+    std::vector<Controls> controls;
+    std::vector<State> const states = standStill(model,
+        terrain,
+        test::settledState(model, terrain, 0.5),
+        1.0,
+        &controls);
+
+    double const t = states.front().time + 0.2;
+    Push const none{ 0, { 0.0, 0.0 }, t, 0.1 };
+    Conditions conditions;
+    conditions.hasPush = true;
+    conditions.push = { 0, { 50.0, 0.0 }, t, 0.1 };
+    conditions.motorNoise.scale = 0.1;
+    BumpResult const still =
+        bumpTest(model, terrain, states, controls, none, 0.5, conditions);
+    EXPECT_EQ(0.0, still.peak);
+
+    Push const bump{ 0, { -50.0, 0.0 }, t, 0.1 };
+    BumpResult const bumped =
+        bumpTest(model, terrain, states, controls, bump, 0.5, conditions);
+    EXPECT_GT(bumped.initial, 0.0);
+}
+
 TEST(StabilityTest, MarginTermIsFreeWhenOff)
 {
     Model const model = makeHumanBiped();

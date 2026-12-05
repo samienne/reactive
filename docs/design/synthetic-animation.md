@@ -440,6 +440,8 @@ in the `synthanimsearch` summary) address it.
   committed controls replayed from 0.5 s with a 5 N s torso push
   forward and backward and no re-planning, reporting the peak and
   residual centre-of-mass deviation over 1 s against an unpushed replay.
+  Both replays carry the run's `--push` and its committed motor noise
+  realisation, so the bump is their only difference.
 
 Seed 5, stand task. Quiet stance keeps the extrapolated centre of mass
 10 to 11 cm from the support edge, far above the 4 cm threshold, so the
@@ -501,7 +503,8 @@ push; wall time per run on 16 threads:
   and a cliff-like threshold (b recovers at 19.75, c at 19.0 but not
   19.75) make differences under about 5 % noise.
 - Quiet stance is unchanged in strategy: knee -0.20 rad, margin 0.10 m
-  and bump growth stay at the noiseless values; neither the noise nor
+  and bump growth (measured when the bump replays had no noise) stay at
+  the noiseless values; neither the noise nor
   robust scoring makes the search bend the knees more or stand wider.
 - Delay 0 is not the old default: a falling rollout shortens its
   window, so windows drift off the 0.1 s grid and the old rule can

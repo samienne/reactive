@@ -285,7 +285,8 @@ namespace synthanim
         double dt,
         StepInfo* info,
         Push const* push,
-        JointTorques const* jointTorque)
+        JointTorques const* jointTorque,
+        Push const* extraPush)
     {
         Kinematics const kin = computeKinematics(model, state);
         int const n = kin.dofCount;
@@ -298,19 +299,27 @@ namespace synthanim
         DofMatrix baseMatrix;
         DofVector baseForce;
         assemble(model, kin, baseMatrix, &baseForce);
-        if (push)
+        auto const applyPush = [&](Push const& applied)
         {
-            Vec2 const f = pushForce(*push, state.time);
+            Vec2 const f = pushForce(applied, state.time);
             if (f.x != 0.0 || f.y != 0.0)
             {
-                Vec2 const p = bodyCom(model, kin, push->body);
+                Vec2 const p = bodyCom(model, kin, applied.body);
                 PointJacobian const jac =
-                    pointJacobian(model, kin, push->body, p);
+                    pointJacobian(model, kin, applied.body, p);
                 for (int i = 0; i < jac.count; ++i)
                 {
                     baseForce(jac.dof[i]) += dot(jac.column[i], f);
                 }
             }
+        };
+        if (push)
+        {
+            applyPush(*push);
+        }
+        if (extraPush)
+        {
+            applyPush(*extraPush);
         }
         if (jointTorque)
         {

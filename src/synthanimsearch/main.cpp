@@ -492,6 +492,7 @@ namespace
         Terrain const& terrain,
         std::vector<State> const& states,
         std::vector<Controls> const& controls,
+        Conditions const& conditions,
         double quietTime)
     {
         double knee = 0.0;
@@ -514,9 +515,21 @@ namespace
         Push const forward{ 0, { kBumpForce, 0.0 }, kBumpTime, 0.1 };
         Push const backward{ 0, { -kBumpForce, 0.0 }, kBumpTime, 0.1 };
         printBump("fwd",
-            bumpTest(model, terrain, states, controls, forward, 1.0));
+            bumpTest(model,
+                terrain,
+                states,
+                controls,
+                forward,
+                1.0,
+                conditions));
         printBump("back",
-            bumpTest(model, terrain, states, controls, backward, 1.0));
+            bumpTest(model,
+                terrain,
+                states,
+                controls,
+                backward,
+                1.0,
+                conditions));
     }
 
     void printSummary(Model const& model,
@@ -835,6 +848,9 @@ int main(int argc, char** argv)
             std::remove(path.c_str());
         }
     };
+    Conditions conditions = options.conditions;
+    conditions.hasPush = options.push;
+    conditions.push = options.pushSpec;
     auto const startTime = Clock::now();
     for (int k = 0; k < options.seeds; ++k)
     {
@@ -866,9 +882,6 @@ int main(int argc, char** argv)
             shiftedBestProposal,
             pool,
             log.get());
-        Conditions conditions = options.conditions;
-        conditions.hasPush = options.push;
-        conditions.push = options.pushSpec;
         search.setConditions(conditions);
         std::vector<uint32_t> windowSteps;
         std::vector<EpisodeRollout> rollouts;
@@ -957,6 +970,7 @@ int main(int argc, char** argv)
         terrain,
         bestStates,
         bestControls,
+        conditions,
         goal.stepFoot >= 0 ? duration - 0.5 : kBumpTime);
     std::printf("best seed %llu, committed cost %.4f |",
         static_cast<unsigned long long>(bestSeed),
