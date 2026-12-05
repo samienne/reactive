@@ -145,7 +145,7 @@ the committed motion, not from the cost.
   within the horizon, steps run, cost, smallest margin). A state row is
   time, q, v, per contact (heel, ball, toe tip per foot) an active flag
   and the normal force, and the margin of stability. The labels:
-  `hasRecovered` (strict: no fall and at rest at the end), fell, the
+  `hasRecovered` (no fall, and at rest over the last 0.5 s), fell, the
   first fallen time, the smallest margin and the final pitch. Layout:
   `episode.h`.
 - Format version 2 adds what later networks read, beyond the state:
@@ -162,9 +162,10 @@ the committed motion, not from the cost.
   injury need no format bump. A biped row grows from 36 to 51 floats
   (144 to 204 bytes), which adds about 18 kB per 3 s episode. Version 1
   files (the first night's data) still read, with no goals, drives or
-  parameters; the writer writes only version 2. The model has no load
-  or injury yet, and the stand and step tasks have no path goal, so
-  those fields wait for the tasks.
+  parameters. The model has no load or injury yet, and the stand and
+  step tasks have no path goal, so those fields wait for the tasks.
+  Version 3 keeps the layout and marks the windowed `recovered` label
+  (below).
 - Trade-off. Every sampled rollout is kept (about 61 000 per 3 s
   episode, 1.5 MB), but without its spline, so a rollout cannot be
   replayed from the record; its start state is the window's row. The
@@ -206,6 +207,34 @@ the committed motion, not from the cost.
   rest at 3 s. So the label means "settled by 3 s", and a late onset
   leaves only 1.5 s to settle; a longer duration or an earlier onset
   window would make it closer to "kept its balance".
+
+- Rest window (episode version 3). On the first night (1358 stand
+  episodes, 5 s) most forward pushes above about 9 N s ended in a
+  steady shuffle: the centre of mass creeping about 3.7 cm/s, the feet
+  sliding 2 to 5 cm in turn, pitch near -0.14 rad. Judged on the final
+  state alone, such an episode was recovered or not by which 10 ms it
+  ended on. Backward failures were static, failed only by the passive
+  toe tips wobbling in the air. `hasRecovered` now asks for the last
+  0.5 s to be at rest: in every state pitch below 0.15 rad and every
+  contact point inside the terrain below 5 cm/s, and the centre of mass
+  moving less than 1 cm horizontally over the window. 1 cm is the 90th
+  percentile of the window travel of the quiet backward recoveries and
+  below the 10th percentile of the forward shuffles (1.1 cm; median
+  1.8 cm); in practice the contact speed rejects nearly every shuffle
+  and the travel adds slow creep with planted feet. `fell` is
+  unchanged.
+- Relabelling. `synthanimsearch --relabel OUT --episode FILE
+  --drop-rollouts` recomputes `recovered` from the 10 ms state rows
+  with the same `hasRecovered`, so no second implementation exists.
+  The first night relabelled: forward 308 to 108 of 655 recovered,
+  backward 665 to 588 of 703 (none fell). Forward recovery by impulse
+  falls from 0.93 to 0.88 below 9 N s, 0.53 to 0.28 at 9 to 13 N s and
+  from about 0.4 to 0.03 to 0.14 above 13 N s: the forward shuffle is
+  not a recovery. Without rollouts the relabelled night takes 98 MB.
+  Retrained on it, the value net's test AUC rose from 0.867 to 0.974
+  (accuracy 0.799 to 0.928) and up to 0.5 s after the onset from 0.820
+  to 0.919; the margin baseline from 0.776 to 0.865 and 0.600 to
+  0.663. The windowed label is far easier to predict from the state.
 
 #### First value network
 
@@ -469,8 +498,9 @@ in the `synthanimsearch` summary) address it.
   force below a tenth of body weight) or near the friction cone (above
   0.7 mu). It hurts: it charges the heel unloading of the ankle
   strategy, halving the push threshold, and worsens the step.
-- Metrics: `recovered` (no fall; at the end pitch below 0.15 rad,
-  contact points below 5 cm/s, centre of mass below 10 cm/s), the
+- Metrics: `recovered` (no fall; then, at the end, pitch below
+  0.15 rad, contact points below 5 cm/s, centre of mass below 10 cm/s;
+  now judged over a window, see the rest window below), the
   minimum margin over quiet stance, and the frozen-plan bump test: the
   committed controls replayed from 0.5 s with a 5 N s torso push
   forward and backward and no re-planning, reporting the peak and
