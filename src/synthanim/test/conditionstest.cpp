@@ -117,6 +117,16 @@ TEST(SynthanimConditions, noisyRunsDoNotDependOnThreadCount)
     ASSERT_EQ(201u, one.size());
 }
 
+TEST(SynthanimConditions, noiseSeedSelectsTheCommittedNoise)
+{
+    NoisySearch s;
+    Conditions conditions;
+    conditions.motorNoise.scale = 0.1;
+    std::vector<State> const first = s.run(2, &conditions);
+    conditions.noiseSeed = 2;
+    EXPECT_FALSE(sameStates(first, s.run(2, &conditions)));
+}
+
 TEST(SynthanimConditions, plannerLearnsOfThePushAfterTheDelay)
 {
     NoisySearch s;
@@ -124,6 +134,7 @@ TEST(SynthanimConditions, plannerLearnsOfThePushAfterTheDelay)
     conditions.hasPush = true;
     conditions.push = { 0, { 30.0, 0.0 }, s.start.time + 0.03, 0.2 };
     conditions.reactionDelay = 0.1;
+    conditions.noiseSeed = 7;
     double const reveal = s.start.time + 0.13;
     std::string const path = testing::TempDir() + "synthanim_delay.bin";
     std::vector<State> committed;
@@ -139,6 +150,7 @@ TEST(SynthanimConditions, plannerLearnsOfThePushAfterTheDelay)
     EXPECT_TRUE(logged.hasPush);
     EXPECT_EQ(conditions.reactionDelay, logged.reactionDelay);
     EXPECT_EQ(conditions.push.force.x, logged.push.force.x);
+    EXPECT_EQ(conditions.noiseSeed, logged.noiseSeed);
     EXPECT_FALSE(sameStates(committed, s.run(2, nullptr)));
 
     bool startsAtReveal = false;

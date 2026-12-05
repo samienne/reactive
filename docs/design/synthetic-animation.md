@@ -174,8 +174,8 @@ the committed motion, not from the cost.
   1.6 times the 21 N s forward threshold at effort 0.5) over 0.1 s on
   the torso; forward or backward with equal odds; onset uniform 0.6 to
   1.4 s; effort uniform 0 to 1; reaction delay 0.1 s, motor noise 0.1,
-  robust 1. The model has no separate pelvis body, so every push is on
-  the torso (body 0).
+  robust 1, noise seed equal to the search seed. The model has no
+  separate pelvis body, so every push is on the torso (body 0).
 - Samples. 128 against 256 on six pushes near the threshold: the labels
   agree on five; 256 lowers the committed cost by 2 to 21% and doubles
   the time (29 s against 15 s). The dataset uses 128, for twice the
@@ -313,7 +313,7 @@ and keeps the one with the lowest committed cost: each window's committed
 part rolled out again on its own and summed, with a fall charged to the
 end of the duration. It compares runs of one task and duration.
 
-Every rollout goes to a binary log (`--log`), version 8: model, goal with
+Every rollout goes to a binary log (`--log`), version 9: model, goal with
 all cost weights, and per-rollout records flagged fell, improved and
 final. With several seeds only the best seed's log is kept. `--out`
 writes the committed motion as a trajectory file.
@@ -472,8 +472,10 @@ voluntary decisions about 200 ms (not modelled).
   window start after the onset (0 to 0.1 s late), bitwise as before.
 - `--motor-noise S`: torque noise on the committed motion only, with
   standard deviation S times (|torque| + 5 N m), low-pass filtered with
-  50 ms, from its own seeded stream. The planner never knows the
-  realisation.
+  50 ms, from its own stream. `--noise-seed S` (default 1) seeds it,
+  independently of `--seed`, so the seeds of `--seeds N` face the same
+  disturbances and the best seed is not the luckiest noise draw. The
+  planner never knows the realisation.
 - `--robust K [--robust-mode mean|worst]`: each candidate is scored
   over K noise realisations, shared by all candidates of a window; it
   costs K times the rollouts.

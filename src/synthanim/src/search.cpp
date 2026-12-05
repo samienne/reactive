@@ -13,7 +13,6 @@ namespace synthanim
     namespace
     {
         constexpr uint32_t kRobustIteration = 0xFFFFFFFFu;
-        constexpr uint32_t kCommittedNoise = 0xFFFFFFFEu;
         constexpr int kObservedMarginStride = 10;
 
         double rolloutMargin(Model const& model,
@@ -311,8 +310,7 @@ namespace synthanim
         committed_.reserve(std::size_t(totalSteps) + 1);
         slots_.resize(std::size_t(config_.samples));
         stepCount_ = 0;
-        committedNoise_ = startMotorNoise(
-            seedFor(config_.seed, kCommittedNoise, kCommittedNoise, 0));
+        committedNoise_ = startCommittedNoise(conditions_);
         if (log_)
         {
             goalId_ = log_->writeGoal(goal_, weights_, conditions_);

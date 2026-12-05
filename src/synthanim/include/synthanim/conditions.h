@@ -64,6 +64,8 @@ namespace synthanim
      * a negative delay means at the first window that starts after it.
      * The planner never knows the noise realisation; with robustSamples
      * above 1 it scores each candidate over that many realisations.
+     * noiseSeed selects the committed realisation, independently of the
+     * search's seed.
      */
     struct Conditions
     {
@@ -71,9 +73,15 @@ namespace synthanim
         Push push{};
         double reactionDelay = -1.0;
         MotorNoise motorNoise;
+        uint64_t noiseSeed = 1;
         int robustSamples = 1;
         RobustMode robustMode = RobustMode::Mean;
     };
+
+    /**
+     * @brief The realisation of the committed motion's motor noise.
+     */
+    MotorNoiseState startCommittedNoise(Conditions const& conditions);
 
     /**
      * @brief The push as the planner knows it at the time; null before it

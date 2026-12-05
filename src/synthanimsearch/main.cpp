@@ -170,6 +170,11 @@ namespace
                     return false;
                 }
             }
+            else if (arg == "--noise-seed")
+            {
+                options.conditions.noiseSeed =
+                    std::strtoull(argv[++i], nullptr, 10);
+            }
             else if (arg == "--robust")
             {
                 options.conditions.robustSamples = std::atoi(argv[++i]);

@@ -106,6 +106,7 @@ def search_args(config, cond, folder, full):
                                          cond["push_body"]),
         "--reaction-delay", repr(cond["reaction_delay"]),
         "--motor-noise", repr(cond["motor_noise"]),
+        "--noise-seed", str(cond["seed"]),
         "--robust", str(cond["robust"]),
         "--quiet",
         "--record", os.path.join(folder, "episode.saep"),

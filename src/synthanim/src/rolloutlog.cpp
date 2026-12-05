@@ -11,7 +11,7 @@ namespace synthanim
     namespace
     {
         constexpr char kMagic[4] = { 'S', 'Y', 'N', 'A' };
-        constexpr uint32_t kVersion = 8;
+        constexpr uint32_t kVersion = 9;
         constexpr uint32_t kByteOrder = 0x01020304u;
         constexpr uint32_t kModelTag = 1;
         constexpr uint32_t kGoalTag = 2;
@@ -290,6 +290,7 @@ namespace synthanim
             a(conditions.push);
             a(conditions.reactionDelay);
             a(conditions.motorNoise);
+            a(conditions.noiseSeed);
             a(conditions.robustSamples);
             a(conditions.robustMode);
         }

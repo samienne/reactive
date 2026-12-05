@@ -98,7 +98,9 @@ purpose instead of using btl, so that the library stays independent.
   and the window that contains onset + D is cut short there, so a window
   starts exactly at that time. Without a push or noise the re-simulation
   reproduces the best rollout's states bitwise. The committed noise has
-  its own seeded stream that runs across windows; a robust evaluation
+  its own stream that runs across windows, seeded by
+  `Conditions::noiseSeed` and not by the search seed, so the seeds of
+  `--seeds N` all face the same disturbances; a robust evaluation
   draws K realisations per window (shared by every candidate of that
   window, seeded by window and k), so robust rollouts are not
   regenerable from the log and their ghosts are dropped. The goal record
@@ -167,7 +169,7 @@ purpose instead of using btl, so that the library stays independent.
 ## Rollout log (`rolloutlog.cpp`)
 
 Binary, host byte order. The file starts with `SYNA`, then thirteen u32
-header fields in `RolloutLogHeader` order (version 8, byte-order mark
+header fields in `RolloutLogHeader` order (version 9, byte-order mark
 `0x01020304`, the `kMax*` constants, the term count and the encoded size of
 each record type). Then records follow, each a u32 tag (1 model, 2 goal,
 3 rollout), a u32 payload size and the payload. A payload is the record's

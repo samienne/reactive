@@ -4,6 +4,11 @@
 
 namespace synthanim
 {
+    namespace
+    {
+        constexpr uint32_t kCommittedNoise = 0xFFFFFFFEu;
+    } // namespace
+
     MotorNoiseState startMotorNoise(uint64_t seed)
     {
         MotorNoiseState state;
@@ -31,6 +36,14 @@ namespace synthanim
             torque[std::size_t(j)] = sd * filtered;
         }
         return torque;
+    }
+
+    MotorNoiseState startCommittedNoise(Conditions const& conditions)
+    {
+        return startMotorNoise(seedFor(conditions.noiseSeed,
+            kCommittedNoise,
+            kCommittedNoise,
+            0));
     }
 
     Push const* knownPush(Conditions const& conditions,
