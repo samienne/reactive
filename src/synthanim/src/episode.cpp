@@ -15,6 +15,20 @@ namespace synthanim
     namespace
     {
         constexpr char kMagic[4] = { 'S', 'A', 'E', 'P' };
+        constexpr std::size_t kBodyCountIndex = 6;
+        constexpr std::size_t kJointCountIndex = 7;
+        constexpr std::size_t kParameterLead = 8;
+        constexpr std::size_t kParametersPerBody = 2;
+        constexpr std::size_t kParametersPerJoint = 6;
+        constexpr uint32_t kNoiseSeedParameterVersion = 2;
+        constexpr int kNoiseSeedPieces = 4;
+        constexpr int kNoiseSeedPieceBits = 16;
+
+        bool isCount(float value)
+        {
+            return std::isfinite(value) && value >= 0.0f
+                && value == std::floor(value);
+        }
 
         class Writer
         {
@@ -303,22 +317,41 @@ namespace synthanim
                     float(joint.minAngle),
                     float(joint.maxAngle) });
         }
-        for (int piece = 0; piece < 4; ++piece)
+        for (int piece = 0; piece < kNoiseSeedPieces; ++piece)
         {
-            block.push_back(float((noiseSeed >> (16 * piece)) & 0xFFFFu));
+            block.push_back(float(
+                (noiseSeed >> (kNoiseSeedPieceBits * piece)) & 0xFFFFu));
         }
         return block;
     }
 
-    uint64_t episodeNoiseSeed(std::vector<float> const& parameters)
+    std::optional<uint64_t> episodeNoiseSeed(uint32_t parameterVersion,
+        std::vector<float> const& parameters)
     {
-        std::size_t const at = std::size_t(8 + 2 * parameters[6]
-            + 6 * parameters[7]);
-        uint64_t seed = 0;
-        for (int piece = 0; piece < 4; ++piece)
+        if (parameterVersion < kNoiseSeedParameterVersion
+            || parameters.size() < kParameterLead
+            || !isCount(parameters[kBodyCountIndex])
+            || !isCount(parameters[kJointCountIndex]))
         {
-            seed |= uint64_t(parameters[at + std::size_t(piece)])
-                << (16 * piece);
+            return std::nullopt;
+        }
+        double const bodies = parameters[kBodyCountIndex];
+        double const joints = parameters[kJointCountIndex];
+        double const at = kParameterLead + kParametersPerBody * bodies
+            + kParametersPerJoint * joints;
+        if (at + kNoiseSeedPieces > double(parameters.size()))
+        {
+            return std::nullopt;
+        }
+        uint64_t seed = 0;
+        for (int piece = 0; piece < kNoiseSeedPieces; ++piece)
+        {
+            float const value = parameters[std::size_t(at) + std::size_t(piece)];
+            if (!isCount(value) || value > 0xFFFFu)
+            {
+                return std::nullopt;
+            }
+            seed |= uint64_t(value) << (kNoiseSeedPieceBits * piece);
         }
         return seed;
     }

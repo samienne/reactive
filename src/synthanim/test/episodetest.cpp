@@ -8,6 +8,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -377,7 +378,18 @@ TEST(EpisodeTest, BipedGoalDriveAndParameterRows)
     EXPECT_EQ(float(model.bodyCount), parameters[6]);
     EXPECT_EQ(float(model.bones[0].length), parameters[8]);
     EXPECT_EQ(float(model.joints[0].strength), parameters[8 + 2 * bodies]);
-    EXPECT_EQ(noiseSeed, episodeNoiseSeed(parameters));
+    EXPECT_EQ(noiseSeed,
+        episodeNoiseSeed(kEpisodeParameterVersion, parameters));
+    EXPECT_FALSE(episodeNoiseSeed(1, parameters));
+    EXPECT_FALSE(episodeNoiseSeed(kEpisodeParameterVersion, {}));
+    std::vector<float> truncated = parameters;
+    truncated.pop_back();
+    EXPECT_FALSE(episodeNoiseSeed(kEpisodeParameterVersion, truncated));
+    std::vector<float> badCount = parameters;
+    badCount[6] = -1.0f;
+    EXPECT_FALSE(episodeNoiseSeed(kEpisodeParameterVersion, badCount));
+    badCount[6] = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(episodeNoiseSeed(kEpisodeParameterVersion, badCount));
 
     Episode written = sampleEpisode();
     written.parameterVersion = kEpisodeParameterVersion;
@@ -387,5 +399,6 @@ TEST(EpisodeTest, BipedGoalDriveAndParameterRows)
     Episode read;
     ASSERT_TRUE(readEpisode(path, read));
     std::remove(path.c_str());
-    EXPECT_EQ(noiseSeed, episodeNoiseSeed(read.parameters));
+    EXPECT_EQ(noiseSeed,
+        episodeNoiseSeed(read.parameterVersion, read.parameters));
 }

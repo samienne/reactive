@@ -8,6 +8,7 @@
 #include "terrain.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -170,10 +171,8 @@ namespace synthanim
      * effort, kpScale, kdScale, bodyCount, jointCount, then per body
      * length and mass, then per joint strength, kp, kd, restAngle,
      * minAngle and maxAngle. Version 2 appends the motor noise seed
-     * as four 16-bit pieces, least significant first, each an integer
-     * float so it is exact and never NaN. A later layout only appends,
-     * so a reader takes the prefix it knows and the format version
-     * stays.
+     * as four 16-bit integer floats, least significant first. Later
+     * layouts only append.
      */
     std::vector<float> episodeParameters(Model const& model,
         double height,
@@ -181,9 +180,13 @@ namespace synthanim
         uint64_t noiseSeed);
 
     /**
-     * @brief The motor noise seed of a version 2 parameter block.
+     * @brief The motor noise seed of a parameter block.
+     *
+     * Empty when the block's version predates the seed or the block is
+     * malformed.
      */
-    uint64_t episodeNoiseSeed(std::vector<float> const& parameters);
+    std::optional<uint64_t> episodeNoiseSeed(uint32_t parameterVersion,
+        std::vector<float> const& parameters);
 
     /**
      * @brief The state row of committed state i.
