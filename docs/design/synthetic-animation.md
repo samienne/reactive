@@ -235,6 +235,8 @@ the committed motion, not from the cost.
   (accuracy 0.799 to 0.928) and up to 0.5 s after the onset from 0.820
   to 0.919; the margin baseline from 0.776 to 0.865 and 0.600 to
   0.663. The windowed label is far easier to predict from the state.
+  The first night predates the `stand` settle cost (below), so these
+  impulse thresholds and rates describe the search without it.
 
 #### First value network
 
@@ -500,7 +502,7 @@ in the `synthanimsearch` summary) address it.
   strategy, halving the push threshold, and worsens the step.
 - Metrics: `recovered` (no fall; then, at the end, pitch below
   0.15 rad, contact points below 5 cm/s, centre of mass below 10 cm/s;
-  now judged over a window, see the rest window below), the
+  now judged over a window, see the rest window above), the
   minimum margin over quiet stance, and the frozen-plan bump test: the
   committed controls replayed from 0.5 s with a 5 N s torso push
   forward and backward and no re-planning, reporting the peak and
