@@ -1,6 +1,6 @@
 # synthanim — agent notes
 
-*Last verified against `9b783172` (2026-12-05).*
+*Last verified against `2a402280` (2026-12-05).*
 
 Planar biped simulation and a sampling search over joint controls. Concepts
 are in `readme.md`; project-wide conventions are in the top-level `docs/`.
@@ -157,7 +157,8 @@ purpose instead of using btl, so that the library stays independent.
   of every committed step so that `bumpTest` can replay the plan with a
   push and no re-planning, in the run's conditions (its push and
   committed noise realisation), which measures what the PD stiffness alone
-  absorbs.
+  absorbs. It and `rollout` both step through `noisyStep`, so its replay
+  from the run's first state reproduces the committed states bitwise.
 - `Search::committedCost` scores the committed motion: each window's
   committed part is rolled out once more on its own and the terms summed
   (so each part's first step pays no `torqueRate`, and `smoothness` covers
