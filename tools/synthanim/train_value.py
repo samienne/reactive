@@ -2,8 +2,9 @@
 
 The net predicts P(the episode does not recover | state row): every
 committed state row from the push onset on, plus the last row before it,
-labelled with the episode's `recovered`. Episodes are split into train
-and validation sets, so no episode is in both. The inputs are state
+labelled with the episode's `recovered`. Episodes are split into train,
+validation and test sets, so no episode is in two. Validation picks the
+best epoch; the reported metrics are on the test set. The inputs are state
 only (no time since the push); value_features mirrors the C++
 synthanim::valueFeatures exactly. The weights go to a text file that
 synthanim::ValueNet loads (layout in valuenet.h).
@@ -259,7 +260,9 @@ def main():
     parser.add_argument("--stride", type=int, default=1,
                         help="keep every K-th 10 ms state row")
     parser.add_argument("--val", type=float, default=0.25,
-                        help="fraction of episodes held out")
+                        help="fraction of episodes for epoch selection")
+    parser.add_argument("--test", type=float, default=0.15,
+                        help="fraction of episodes for the final metrics")
     parser.add_argument("--hidden", default="64,64")
     parser.add_argument("--activation", choices=("tanh", "relu"),
                         default="tanh")
@@ -276,15 +279,22 @@ def main():
     (dofs, contacts), episodes = load(args.root, args.stride)
     order = list(range(len(episodes)))
     random.Random(args.seed).shuffle(order)
+    ntest = max(1, int(round(args.test * len(episodes))))
     nval = max(1, int(round(args.val * len(episodes))))
-    val = [episodes[i] for i in order[:nval]]
-    trn = [episodes[i] for i in order[nval:]]
+    if ntest + nval >= len(episodes):
+        parser.error("%d episodes leave none for training"
+                     % len(episodes))
+    tst = [episodes[i] for i in order[:ntest]]
+    val = [episodes[i] for i in order[ntest:ntest + nval]]
+    trn = [episodes[i] for i in order[ntest + nval:]]
     xt, yt, _ = stack(trn)
-    xv, yv, since = stack(val)
-    print("episodes train %d val %d (not recovered %d / %d); rows train "
-          "%d val %d; features %d"
-          % (len(trn), len(val), int(sum(e[3] for e in trn)),
-             int(sum(e[3] for e in val)), len(xt), len(xv), xt.shape[1]))
+    xv, yv, _ = stack(val)
+    xs, ys, since = stack(tst)
+    print("episodes train %d val %d test %d (not recovered %d / %d / %d); "
+          "rows train %d val %d test %d; features %d"
+          % (len(trn), len(val), len(tst), int(sum(e[3] for e in trn)),
+             int(sum(e[3] for e in val)), int(sum(e[3] for e in tst)),
+             len(xt), len(xv), len(xs), xt.shape[1]))
 
     mean = xt.astype(np.float64).mean(axis=0)
     std = xt.astype(np.float64).std(axis=0)
@@ -302,24 +312,27 @@ def main():
     train(base, norm(xt)[:, margin_cols], tt, norm(xv)[:, margin_cols], tv,
           args)
 
-    pn = predict(net, norm(xv).numpy())
-    pb = predict(base, norm(xv).numpy()[:, margin_cols])
-    print("validation (rows):")
-    report("mlp", pn, yv)
-    report("margin", pb, yv)
+    print("validation (rows, used for epoch selection):")
+    report("mlp", predict(net, norm(xv).numpy()), yv)
+    report("margin", predict(base, norm(xv).numpy()[:, margin_cols]), yv)
+    pn = predict(net, norm(xs).numpy())
+    pb = predict(base, norm(xs).numpy()[:, margin_cols])
+    print("test (rows):")
+    report("mlp", pn, ys)
+    report("margin", pb, ys)
     early = since <= 0.5
-    print("validation (rows up to 0.5 s after the onset):")
-    report("mlp", pn[early], yv[early])
-    report("margin", pb[early], yv[early])
+    print("test (rows up to 0.5 s after the onset):")
+    report("mlp", pn[early], ys[early])
+    report("margin", pb[early], ys[early])
     print("mlp")
-    calibration(pn, yv)
+    calibration(pn, ys)
     print("margin")
-    calibration(pb, yv)
+    calibration(pb, ys)
 
     export(args.out, net, mean, std, dofs, contacts, args.activation)
     print("wrote %s" % args.out)
     net64 = read_net(args.out)
-    diff = np.abs(forward64(net64, xv) - pn).max()
+    diff = np.abs(forward64(net64, xs) - pn).max()
     print("export check: max |float64 file - torch| %.2e" % diff)
     if args.parity:
         write_parity(args.parity, args.out, val, args.parity_count,

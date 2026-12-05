@@ -192,8 +192,9 @@ term.
 
 - Target. P(the episode does not recover | state row), with the
   episode's label on every committed row from the push onset on plus
-  the last row before it. The split into training and validation is
-  by episode, so correlated rows of one episode never straddle it.
+  the last row before it. The split into training, validation and
+  test is by episode, so correlated rows of one episode never straddle
+  it.
 - Features, state only (no time since the push, so the net can be
   queried on any search state): q without the root x, v, the contact
   flags and normal forces, the margin (0 without support), a support
@@ -206,9 +207,11 @@ term.
   (stored in the file), 2 x 64 tanh, a sigmoid output; BCE, Adam,
   weight decay 1e-4, 200 epochs, the epoch with the lowest validation
   loss kept. The baseline is a logistic fit on the margin and the
-  support flag alone.
-- Smoke data (72 episodes, 18 held out; 14 000 rows). Over all
-  validation rows the net has BCE 0.34, accuracy 0.86, AUC 0.96, the
+  support flag alone. Both are reported on the test episodes, which
+  take no part in epoch selection.
+- Smoke data (72 episodes, 18 held out; 14 000 rows), before the
+  test split, so on the validation rows that also picked the epoch.
+  Over all validation rows the net has BCE 0.34, accuracy 0.86, AUC 0.96, the
   margin baseline 0.41, 0.76 and 0.975; up to 0.5 s after the onset,
   the net 0.40, 0.85, 0.89 and the baseline 0.45, 0.85, 0.87. The net
   is overconfident in the middle bins. These numbers say only that the
