@@ -219,7 +219,7 @@ and keeps the one with the lowest committed cost: each window's committed
 part rolled out again on its own and summed, with a fall charged to the
 end of the duration. It compares runs of one task and duration.
 
-Every rollout goes to a binary log (`--log`), version 4: model, goal with
+Every rollout goes to a binary log (`--log`), version 5: model, goal with
 all cost weights, and per-rollout records flagged fell, improved and
 final. With several seeds only the best seed's log is kept. `--out`
 writes the committed motion as a trajectory file.
@@ -228,6 +228,34 @@ writes the committed motion as a trajectory file.
 contacts, centre of mass), a flat shadow and a following camera. Given a
 log, it re-simulates a spread of one window's rollouts, from best to
 worst, and draws them as faint ghosts. It also renders headless shots.
+
+### Step task defaults
+
+Step task defaults
+
+The `step` task moves the right heel 0.35 m forward by 1.4 s, then brings
+the left heel next to it by 2.3 s and holds still until 3.2 s. Its
+defaults, set by the search program, came from comparing eight seeds:
+
+- 256 samples per round instead of 128. More samples halved the number
+  of seeds whose search fails.
+- footGoal 1200 and closeGoal 800, slip 30.
+- goalLinear 0.02: a length, not a weight. It adds 0.02 times the heel's
+  distance from its target, smoothed over a millimetre, to the squared
+  distance. A squared distance is nearly flat within a centimetre, so
+  heels used to land one to three centimetres short or slide back after
+  landing. With the linear part most seeds put both heels within half a
+  centimetre of the target. Replacing the square by a pseudo-Huber shape
+  instead lost the pull at large distances and the foot did not step.
+
+Tried and rejected, each made other seeds worse: charging the closing
+foot for touching the ground while it swings (stops it dragging along
+the ground but lands it short), charging the landed step foot's motion
+between landing and the closing step, higher slip weights (shorter
+steps).
+
+Left open: some seeds still drag the closing heel along the ground
+instead of lifting it. The result depends strongly on the seed.
 
 ## CPU and GPU
 
