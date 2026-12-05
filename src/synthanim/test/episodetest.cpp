@@ -272,6 +272,24 @@ TEST(EpisodeTest, RejectsMismatchedGoalRows)
     std::remove(path.c_str());
 }
 
+TEST(EpisodeTest, RejectsPartialStateRows)
+{
+    Episode episode = sampleEpisode();
+    episode.states.push_back(0.0f);
+    std::string const path = tempPath("episode_partial.saep");
+    EXPECT_FALSE(writeEpisode(path, episode));
+    std::remove(path.c_str());
+}
+
+TEST(EpisodeTest, RejectsWritingVersionOne)
+{
+    Episode episode = sampleEpisode();
+    episode.version = 1;
+    std::string const path = tempPath("episode_version_one.saep");
+    EXPECT_FALSE(writeEpisode(path, episode));
+    std::remove(path.c_str());
+}
+
 TEST(EpisodeTest, RejectsTruncatedFile)
 {
     std::string const path = tempPath("episode_truncated.saep");

@@ -428,7 +428,9 @@ namespace synthanim
         uint32_t const goalSize = goalRowSize(episode.feet);
         uint32_t const driveSize = driveRowSize(episode.actuated);
         std::size_t const count = episode.states.size() / size;
-        if (episode.goals.size() != count * goalSize
+        if (episode.version != kEpisodeVersion
+            || episode.states.size() != count * size
+            || episode.goals.size() != count * goalSize
             || episode.drives.size() != count * driveSize)
         {
             return false;

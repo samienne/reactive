@@ -83,6 +83,8 @@ namespace synthanim
         float minMargin = 0.0f;
     };
 
+    constexpr uint32_t kEpisodeVersion = 2;
+
     /**
      * @brief The contents of an episode file.
      *
@@ -99,7 +101,7 @@ namespace synthanim
      */
     struct Episode
     {
-        uint32_t version = 0;
+        uint32_t version = kEpisodeVersion;
         uint32_t dofs = 0;
         uint32_t contacts = 0;
         uint32_t feet = 0;
@@ -114,8 +116,6 @@ namespace synthanim
         std::vector<EpisodeWindow> windows;
         std::vector<EpisodeRollout> rollouts;
     };
-
-    constexpr uint32_t kEpisodeVersion = 2;
 
     /**
      * @brief The layout version of episodeParameters.
@@ -209,8 +209,11 @@ namespace synthanim
         std::vector<State> const& states);
 
     /**
-     * @brief Writes a version 2 episode, little-endian; false on an I/O
-     * error.
+     * @brief Writes a version 2 episode, little-endian.
+     *
+     * False when episode.version is not kEpisodeVersion, when the rows
+     * do not match the row sizes of dofs, contacts, feet and actuated,
+     * or on an I/O error.
      *
      * The file is the magic SAEP, then u32 version, dofs, contacts, state
      * count, window count, rollout count, row size, feet, actuated, goal
