@@ -499,8 +499,9 @@ voluntary decisions about 200 ms (not modelled).
 - `--robust K [--robust-mode mean|worst]`: each candidate is scored
   over K noise realisations, shared by all candidates of a window; it
   costs K times the rollouts. The cost is the mean or worst; the
-  states, end, steps run and fall of the result, as published, logged
-  and committed from, are realisation 0's.
+  states, end, steps run and fall of the result, as published and
+  logged, are realisation 0's. The window commits up to the longest
+  realisation's steps.
 - The rollout log (since version 7) records the push and these settings.
 
 Seed 5, stand, 2 s (the driver default; stricter than the 3 s table

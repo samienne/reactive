@@ -236,6 +236,7 @@ namespace synthanim
             ControlSpline spline;
             RolloutResult result;
             int simulated;
+            int longest;
             double minMargin;
         };
 
@@ -246,7 +247,8 @@ namespace synthanim
         RolloutResult score(RolloutInput const& input,
             int window,
             Workspace& workspace,
-            int& simulated) const;
+            int& simulated,
+            int& longest) const;
         void publish(Workspace const& workspace, RolloutResult const& result);
 
         Model model_;

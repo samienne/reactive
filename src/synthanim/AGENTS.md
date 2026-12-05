@@ -105,7 +105,9 @@ purpose instead of using btl, so that the library stays independent.
   window, seeded by window and k). A robust result's cost is the mean
   or worst over the K; its states (in the workspace, published as the
   best trajectory), `end`, `stepsRun` and `fell` are realisation 0's,
-  run last for that reason. The log lacks the search seed, so robust
+  run last for that reason; the window commits up to the longest of
+  the K, so an early fall of realisation 0 alone does not shorten it.
+  The log lacks the search seed, so robust
   rollouts are not regenerable from it and their ghosts are dropped.
   The goal record logs the conditions, so ghosts of non-robust windows
   replay the push as the planner knew it.

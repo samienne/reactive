@@ -225,13 +225,15 @@ namespace synthanim
     RolloutResult Search::score(RolloutInput const& input,
         int window,
         Workspace& workspace,
-        int& simulated) const
+        int& simulated,
+        int& longest) const
     {
         int const samples = conditions_.robustSamples;
         if (samples <= 1)
         {
             RolloutResult const result = rollout(input, workspace);
             simulated = result.stepsRun;
+            longest = result.stepsRun;
             return result;
         }
 
@@ -239,6 +241,7 @@ namespace synthanim
         CostTerms sum{};
         CostTerms worst{};
         simulated = 0;
+        longest = 0;
         for (int k = samples - 1; k >= 0; --k)
         {
             MotorNoiseState noise = startMotorNoise(seedFor(config_.seed,
@@ -250,6 +253,7 @@ namespace synthanim
             noisy.noiseState = &noise;
             result = rollout(noisy, workspace);
             simulated += result.stepsRun;
+            longest = std::max(longest, result.stepsRun);
             for (std::size_t t = 0; t < kTermCount; ++t)
             {
                 sum.value[t] += result.cost.value[t];
@@ -376,11 +380,13 @@ namespace synthanim
             }
 
             int simulated = 0;
+            int longest = 0;
             RolloutResult bestResult = score(
                 makeInput(windowStart, best, horizonSteps, known),
                 window,
                 workspace_,
-                simulated);
+                simulated,
+                longest);
             stepCount_ += simulated;
             windowRecords_.clear();
             std::size_t finalRecord = 0;
@@ -421,7 +427,8 @@ namespace synthanim
                                                 known),
                             window,
                             workspace,
-                            slot.simulated);
+                            slot.simulated,
+                            slot.longest);
                         slot.minMargin = rolloutObserver_
                             ? rolloutMargin(model_,
                                   terrain_,
@@ -478,7 +485,8 @@ namespace synthanim
                                            known),
                         window,
                         workspace_,
-                        simulated);
+                        simulated,
+                        longest);
                     stepCount_ += simulated;
                     publish(workspace_, bestResult);
                 }
@@ -504,7 +512,7 @@ namespace synthanim
 
             int const remaining = totalSteps - (int(committed_.size()) - 1);
             int commit =
-                std::min({ stepsPerKnot, remaining, bestResult.stepsRun });
+                std::min({ stepsPerKnot, remaining, longest });
             if (revealSteps > 0)
             {
                 commit = std::min(commit, revealSteps);
