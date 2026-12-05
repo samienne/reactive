@@ -501,9 +501,9 @@ ECS wins the first and the graph the second.
 
 ## First user: the animation visualiser
 
-The first thing built on this is the viewer for the synthetic animation
-project (`synthetic-animation.md`). It needs little, so it sets the
-minimum and the order of work.
+The first thing built on this is an animation viewer, which lives in a
+separate repository. It needs little, so it sets the minimum and the
+order of work.
 
 ### Minimum
 

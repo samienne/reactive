@@ -34,5 +34,5 @@
 - The release callback frees the pass's GPU objects when `App::run()` ends;
   a `View` must outlive the run of the app showing it.
 - There is no test target: a view needs a window, and the setup signal's
-  behaviour is tested through `r3::Driver` in `r3test` and `animviewtest`.
-  `r3app` and `animview` are the manual checks.
+  behaviour is tested through `r3::Driver` in `r3test`. `r3app` is the
+  manual check.

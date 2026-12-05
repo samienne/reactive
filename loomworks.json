@@ -22,14 +22,6 @@
         "renderview": {
           "working_dir": ".",
           "target": "renderviewapp"
-        },
-        "synthanimsearch": {
-          "working_dir": ".",
-          "target": "synthanimsearch"
-        },
-        "animview": {
-          "working_dir": ".",
-          "target": "animview"
         }
       },
       "meson": {

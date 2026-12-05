@@ -132,9 +132,8 @@ things show it:
 Signal state lives in the context that evaluates it, so one setup signal
 belongs to one view or driver.
 
-`r3app` is the small example: a fixed `group` of a ground and boxes, with a
-camera source that a drag sets. `animview` builds a larger `Content` whose
-marks, shadow and ghost count change while it runs.
+`r3app` is the example: a fixed `group` of a ground and boxes, with a camera
+source that a drag sets.
 
 ## Passes
 
