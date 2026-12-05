@@ -286,7 +286,7 @@ torso by default) horizontally. The push acts on the committed motion
 only: each window's committed part is re-simulated with it, and the
 rollouts include it only from the first window that starts after its
 onset. The planner cannot foresee a push, and with 0.1 s windows it
-reacts about 0.1 s after the onset. `--curb H` puts a box of height H
+reacts 0 to 0.1 s after the onset (see `--reaction-delay` below). `--curb H` puts a box of height H
 under the front half of the feet (H > 0) or the back half (H < 0).
 A slope is not built: the terrain is a flat floor plus boxes, and a
 sloped floor would change the rollout log, the trajectory header and
@@ -362,6 +362,54 @@ term matters: the largest forward push (0.1 s at 1.0 s, effort 0.5)
 that ends `recovered` rose from 27.1 to 33.7 N s, and at 30 N s the
 search without it staggers (margin -0.39 m, not recovered) while with
 it settles (stance foot motion cost 0.38 against 8.0).
+
+### Reaction delay and motor noise
+
+Physiology the model follows: intrinsic stiffness (the PD gains, set by
+effort) acts instantly, the automatic postural response, which the
+re-planning stands for, starts about 100 ms after a disturbance, and
+voluntary decisions about 200 ms (not modelled).
+
+- `--reaction-delay D`: the planner learns of the push exactly at
+  onset + D. Rollouts launched earlier never contain it; the window
+  that contains onset + D is cut short there, so re-planning starts at
+  that instant. Without the option the planner learns at the first
+  window start after the onset (0 to 0.1 s late), bitwise as before.
+- `--motor-noise S`: torque noise on the committed motion only, with
+  standard deviation S times (|torque| + 5 N m), low-pass filtered with
+  50 ms, from its own seeded stream. The planner never knows the
+  realisation.
+- `--robust K [--robust-mode mean|worst]`: each candidate is scored
+  over K noise realisations, shared by all candidates of a window; it
+  costs K times the rollouts.
+- The rollout log (version 7) records the push and these settings.
+
+Seed 5, stand, 2 s (the driver default; stricter than the 3 s table
+above, where the same push recovers), 0.1 s torso push forward at 1.0
+s, effort 0.5, S = 0.1. Threshold is the largest impulse (N s) that
+ends `recovered`, bisected to about 4 %; quiet stance metrics without a
+push; wall time per run on 16 threads:
+
+| case                       | threshold | min margin | bump growth | wall  |
+| -------------------------- | --------- | ---------- | ----------- | ----- |
+| a: delay 0                 | 28.5      | 0.104 m    | 4.04 / 4.04 | 7 s   |
+| b: delay 0.1 s             | 19.75     | 0.104 m    | 4.04 / 4.04 | 7 s   |
+| c: b + noise               | 19.0      | 0.105 m    | 4.03 / 4.04 | 7 s   |
+| d: c + robust 3            | 16.75     | 0.106 m    | 4.03 / 4.04 | 23 s  |
+| d at effort 0              | 19.4      | 0.110 m    | 8.36 / 8.60 | 23 s  |
+| d at effort 1              | 21.25     | 0.097 m    | 3.39 / 3.39 | 23 s  |
+
+- The 100 ms delay costs about a third of the threshold. Noise at 10 %
+  barely moves it. The robust mean did not help on this seed; one seed
+  and a cliff-like threshold (b recovers at 19.75, c at 19.0 but not
+  19.75) make differences under about 5 % noise.
+- Quiet stance is unchanged in strategy: knee -0.20 rad, margin 0.10 m
+  and bump growth stay at the noiseless values; neither the noise nor
+  robust scoring makes the search bend the knees more or stand wider.
+- Delay 0 is not the old default: a falling rollout shortens its
+  window, so windows drift off the 0.1 s grid and the old rule can
+  learn of the push later (legacy fails at 28.5 where delay 0
+  recovers).
 
 ## CPU and GPU
 
