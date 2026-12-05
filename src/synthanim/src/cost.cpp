@@ -1,6 +1,7 @@
 #include <synthanim/cost.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace synthanim
 {
@@ -234,11 +235,14 @@ namespace synthanim
         Vec2 const heel = pointPosition(kin, model_.contacts[2 * foot]);
         Vec2 const toe = pointPosition(kin, model_.contacts[2 * foot + 1]);
         double const dx = heel.x - targetX;
+        double const linear = weights_.goalLinear
+            * (std::sqrt(dx * dx + 1e-6) - 1e-3);
         double const heelHeight =
             std::max(0.0, -queryTerrain(terrain_, heel).depth);
         double const toeHeight =
             std::max(0.0, -queryTerrain(terrain_, toe).depth);
-        return dx * dx + heelHeight * heelHeight + toeHeight * toeHeight;
+        return dx * dx + linear + heelHeight * heelHeight
+            + toeHeight * toeHeight;
     }
 
     void CostAccumulator::addStance(Kinematics const& kin,

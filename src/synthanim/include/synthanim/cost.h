@@ -26,6 +26,11 @@ namespace synthanim
      * toe, its horizontal velocity times kSettleTime and the root pitch
      * times kSettleLength, all squared, its weight rising linearly from
      * 0 over kSettleRamp.
+     *
+     * goalLinear is a length, not a weight: footGoal and closeGoal add
+     * goalLinear times the heel's horizontal distance from its target,
+     * smoothed over a millimetre, to its square, so their pull stays at
+     * small distances.
      */
     struct CostWeights
     {
@@ -45,6 +50,7 @@ namespace synthanim
         double torqueRate = 0.001;
         double fall = 1000.0;
         double settle = 0.0;
+        double goalLinear = 0.0;
     };
 
     /**

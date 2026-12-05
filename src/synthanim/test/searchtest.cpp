@@ -726,7 +726,7 @@ TEST(SynthanimLog, headerRecordsTheLayout)
     std::remove(path.c_str());
 
     RolloutLogHeader const& header = contents.header;
-    EXPECT_EQ(4u, header.version);
+    EXPECT_EQ(5u, header.version);
     EXPECT_EQ(0x01020304u, header.byteOrder);
     EXPECT_EQ(uint32_t(kMaxBodies), header.maxBodies);
     EXPECT_EQ(uint32_t(kMaxJoints), header.maxJoints);

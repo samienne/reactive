@@ -37,7 +37,7 @@ namespace
         int seeds = 1;
         double duration = 0.0;
         bool close = true;
-        int samples = 128;
+        int samples = 0;
         int iterations = 16;
         double sigma = 0.1;
         std::vector<double> sigmaScales;
@@ -192,6 +192,7 @@ namespace
             { "torqueRate", &weights.torqueRate },
             { "fall", &weights.fall },
             { "settle", &weights.settle },
+            { "goalLinear", &weights.goalLinear },
         };
         for (auto const& entry : table)
         {
@@ -436,6 +437,7 @@ int main(int argc, char** argv)
         0.0 };
     CostWeights weights;
     double duration = 2.0;
+    int samples = 128;
     if (options.task == "step")
     {
         duration = 2.4;
@@ -448,12 +450,15 @@ int main(int argc, char** argv)
         if (options.close)
         {
             duration = 3.2;
-            weights.footGoal = 300.0;
+            samples = 256;
+            weights.footGoal = 1200.0;
+            weights.slip = 30.0;
+            weights.goalLinear = 0.02;
             goal.closeFoot = 0;
             goal.closeGoalX = goal.footGoalX;
             goal.closeStartTime = 1.7;
             goal.closeGoalTime = 2.3;
-            weights.closeGoal = 200.0;
+            weights.closeGoal = 800.0;
             weights.settle = 300.0;
         }
     }
@@ -479,7 +484,7 @@ int main(int argc, char** argv)
     }
 
     SamplerConfig config;
-    config.samples = options.samples;
+    config.samples = options.samples > 0 ? options.samples : samples;
     config.iterations = options.iterations;
     config.sigma = SamplerConfig::uniformSigma(options.sigma);
     if (!options.sigmaScales.empty())
