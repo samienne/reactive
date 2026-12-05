@@ -789,6 +789,53 @@ The episode format has to log what the network will read: goals over
 time, character parameters and per-body contacts, not only state rows
 and the task name.
 
+### Topology
+
+Decided on 2026-12-05. The main difficulty is that the future has several
+valid answers: a turn can start on either foot, a first step can come now
+or later. A network trained by plain regression averages them into mushy
+poses, sliding feet and hesitation.
+
+| Option                     | Good                        | Bad                      |
+|----------------------------|-----------------------------|--------------------------|
+| Plain MLP                  | simple, fast                | averages the answers     |
+| Gated mixture of experts   | sharp, phase-aware gaits;   | deterministic            |
+| (PFNN, MANN, DeepPhase)    | proven for game characters  |                          |
+| Conditional VAE            | a sampled latent picks one  | drift, needs care        |
+|                            | answer; variety             |                          |
+| Diffusion, flow matching   | best quality                | several passes per chunk |
+| Transformer                | history and sets            | heavier, little gain     |
+| Learned motion matching    | very cheap                  | tied to a database       |
+
+Chosen: group encoders feeding a gated mixture of experts, with a small
+noise input trained the VAE way.
+
+```
+height map -- CNN --+
+sensors ---- MLP ---+
+contacts --- MLP ---+
+character, style ---+--> fuse --> gating --> 4 to 8 experts --> chunk
+body state, path ---+               ^                           decoder
+noise z (8 to 16) --+         learned phase
+```
+
+- Each input group has its own small encoder, so a step edge or a seat is
+  learned once and a changed group stays local.
+- The gating network blends the expert weights by state and a learned
+  motion phase, which keeps gait cycles crisp.
+- The noise input lets the network commit to one answer and gives
+  variety between characters on the same path.
+- About 2 to 4 million parameters; estimated 0.1 to 0.3 ms per character
+  and chunk on one core, less when characters are batched. Not measured.
+- Training feeds the network its own predictions, so it learns to
+  correct its own drift. This matters more than the topology.
+
+Order: a plain MLP baseline on the planar biped first, to measure what
+each addition buys; then experts and phase; then the noise input.
+Diffusion or flow matching is the upgrade if quality falls short. All of
+them read the same inputs, so generated data does not depend on the
+choice.
+
 ### Stages
 
 1. Planar biped: night datasets, value network in the search, recovery
