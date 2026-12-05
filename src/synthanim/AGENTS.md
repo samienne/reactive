@@ -35,6 +35,12 @@ purpose instead of using btl, so that the library stays independent.
   strengths, passive damping, contact and limit parameters are **unverified
   tuning values** chosen to make the stand and step tasks work, not measured
   data.
+- `effortTone` blends the biped's rest pose, PD gain scales and effort
+  cost scale from relaxed (0) to tense (1); `applyEffort` writes it into a
+  `makeHumanBiped` model. `kDefaultEffort` (0.25) reproduces the model
+  bitwise, so the default search is unchanged. The bent pose flexes hip and
+  ankle by the same angle and the knee by twice it, which keeps the pelvis
+  over the foot because thigh and shin are nearly equal in length.
 - Every model, state and record struct is trivially copyable, so models are
   shared across threads by const reference and states copied freely.
 

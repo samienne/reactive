@@ -254,6 +254,31 @@ steps).
 Left open: some seeds still drag the closing heel along the ground
 instead of lifting it. The result depends strongly on the seed.
 
+### Effort
+
+`--effort E`, from 0 to 1, sets how relaxed or tense the biped is. One
+function blends three things:
+
+- The rest pose, used as the initial pose, the default PD targets, the
+  restPose cost and the standing height. At 0 the knees are straight,
+  resting on their extension limit, the hips slightly extended and the
+  ankles slightly flexed. Towards 1 the hip and ankle flex by the same
+  angle and the knee by twice it, up to 23 degrees of knee flexion at 1.
+  The pelvis stays over the same point of the foot, so the centre of
+  mass stays over the support and only drops.
+- The PD gains: kp scales from 0.4 times at 0 to 2 times at 1, kd by the
+  square root of that, so the damping ratio is kept.
+- The effort cost weight: 4 times at 0, a quarter at 1.
+
+The scales are log-linear on either side of 0.25, the default, which
+gives the model's own rest angles and gains exactly, so the default
+search results are unchanged. `--weight effort=V` still sets the weight
+outright.
+
+The rollout log needs no new version for this: it already records the
+model's rest angles and gains and the cost weights. The trajectory file
+does not record the effort; a viewer only needs the geometry.
+
 ## CPU and GPU
 
 Decision: CPU first.
