@@ -5,9 +5,12 @@
 Each episode gets DIR/episodes/NNNNNN/ with the recorded episode.saep
 and, once finished, done.json. Episode conditions depend only on the
 base seed and the index, so a killed run restarts where it stopped:
-finished episodes are skipped and an unfinished one is redone. The first
-start copies the search executable to DIR/bin and every later start uses
-that copy, so a dataset never mixes binaries.
+finished episodes are skipped and an unfinished one is redone. An
+episode that times out, exits non-zero or writes an unreadable record gets
+failed.json and is skipped too; delete it to retry. The first start copies
+the search executable to DIR/bin and every later start uses that copy, so
+a dataset never mixes binaries. A restart must keep every config key but
+the OPERATIONAL ones, which do not change any episode's record.
 """
 
 import argparse
@@ -18,6 +21,7 @@ import json
 import os
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -46,6 +50,12 @@ DEFAULTS = {
     "full_log_fraction": 0.02,
     "full_log_first_failures": 5,
     "min_free_gb": 50.0,
+    "episode_timeout_s": 600.0,
+}
+
+OPERATIONAL = {
+    "episodes", "time_budget_hours", "threads", "full_log_fraction",
+    "full_log_first_failures", "min_free_gb", "episode_timeout_s",
 }
 
 SUMMARY_FIELDS = [
@@ -136,8 +146,13 @@ class Runner:
                 json.dump({"source": os.path.abspath(exe), "sha256": digest,
                            "config": self.config}, f, indent=2)
         with open(os.path.join(self.out, "run.json")) as f:
-            if json.load(f)["config"] != self.config:
-                sys.exit("config differs from %s/run.json" % self.out)
+            pinned_config = json.load(f)["config"]
+        keys = (set(pinned_config) | set(self.config)) - OPERATIONAL
+        differ = sorted(k for k in keys
+                        if pinned_config.get(k) != self.config.get(k))
+        if differ:
+            sys.exit("config differs from %s/run.json: %s"
+                     % (self.out, ", ".join(differ)))
         return pinned
 
     def done_records(self):
@@ -148,6 +163,18 @@ class Runner:
                 with open(path) as f:
                     records.append(json.load(f))
         return records
+
+    def failed_indices(self):
+        return {int(name) for name in os.listdir(self.episodes)
+                if os.path.exists(os.path.join(self.episodes, name,
+                                               "failed.json"))}
+
+    def record_failure(self, cond, error):
+        folder = os.path.join(self.episodes, "%06d" % cond["index"])
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "failed.json"), "w") as f:
+            json.dump({"index": cond["index"], "error": str(error)}, f,
+                      indent=1)
 
     def write_summary(self, records):
         path = os.path.join(self.out, "summary.csv")
@@ -160,10 +187,20 @@ class Runner:
         os.replace(path + ".tmp", path)
 
     def run_search(self, cond, folder, full):
+        """None on success, else what went wrong."""
         args = [self.exe] + search_args(self.config, cond, folder, full)
+        timeout = self.config["episode_timeout_s"] or None
         with open(os.path.join(folder, "stdout.txt"), "w") as stdout:
-            return subprocess.call(args, stdout=stdout,
-                                   stderr=subprocess.STDOUT)
+            try:
+                status = subprocess.run(args,
+                                        stdout=stdout,
+                                        stderr=subprocess.STDOUT,
+                                        timeout=timeout).returncode
+            except subprocess.TimeoutExpired:
+                return "synthanimsearch timed out after %.0f s" % timeout
+        if status != 0:
+            return "synthanimsearch exit %d" % status
+        return None
 
     def run_episode(self, cond, failures):
         folder = os.path.join(self.episodes, "%06d" % cond["index"])
@@ -172,21 +209,15 @@ class Runner:
         os.makedirs(folder)
         full = cond["sampled_full_log"]
         start = time.monotonic()
-        status = self.run_search(cond, folder, full)
+        problem = self.run_search(cond, folder, full)
         wall = time.monotonic() - start
-        if status != 0:
-            raise RuntimeError("episode %d: synthanimsearch exit %d"
-                               % (cond["index"], status))
+        if problem:
+            raise RuntimeError("episode %d: %s" % (cond["index"], problem))
         path = os.path.join(folder, "episode.saep")
         ep = dataset.read_episode(path, header_only=True)
         if (not full and not ep.labels["recovered"]
                 and failures < self.config["full_log_first_failures"]):
-            full = True
-            self.run_search(cond, folder, True)
-            again = dataset.read_episode(path, header_only=True)
-            if again.labels != ep.labels:
-                raise RuntimeError("episode %d: rerun changed the labels"
-                                   % cond["index"])
+            full = self.rerun_full(cond, folder, ep)
         size = sum(os.path.getsize(os.path.join(folder, n))
                    for n in os.listdir(folder))
         record = dict(cond)
@@ -200,10 +231,35 @@ class Runner:
                    os.path.join(folder, "done.json"))
         return record
 
+    def rerun_full(self, cond, folder, ep):
+        """Reruns with the full log; on failure keeps the first record."""
+        path = os.path.join(folder, "episode.saep")
+        first = path + ".first"
+        os.replace(path, first)
+        problem = self.run_search(cond, folder, True)
+        if not problem:
+            try:
+                again = dataset.read_episode(path, header_only=True)
+                if again.labels != ep.labels:
+                    problem = "rerun changed the labels"
+            except (OSError, ValueError, struct.error) as error:
+                problem = str(error)
+        if not problem:
+            os.remove(first)
+            return True
+        self.log("episode %d: full-log rerun failed: %s"
+                 % (cond["index"], problem))
+        for name in ("rollouts.rlog", "episode.traj"):
+            if os.path.exists(os.path.join(folder, name)):
+                os.remove(os.path.join(folder, name))
+        os.replace(first, path)
+        return False
+
     def run(self):
         config = self.config
         records = self.done_records()
         done = {r["index"] for r in records}
+        failed = self.failed_indices() - done
         failures = sum(1 for r in records
                        if not r["recovered"] and r["full_log"])
         self.write_summary(records)
@@ -212,10 +268,11 @@ class Runner:
         started = time.monotonic()
         ran = 0
         errors = 0
-        self.log("start: %d done, exe %s" % (len(done), self.exe))
+        self.log("start: %d done, %d failed, exe %s"
+                 % (len(done), len(failed), self.exe))
         index = 0
         while index < limit:
-            if index in done:
+            if index in done or index in failed:
                 index += 1
                 continue
             if budget > 0 and time.monotonic() - started > budget:
@@ -229,7 +286,11 @@ class Runner:
             cond = episode_conditions(config, index)
             try:
                 record = self.run_episode(cond, failures)
-            except (RuntimeError, OSError, ValueError) as error:
+            except (RuntimeError, ValueError, struct.error) as error:
+                self.record_failure(cond, error)
+                errors += 1
+                self.log("error: %s" % error)
+            except OSError as error:
                 errors += 1
                 self.log("error: %s" % error)
                 if errors >= 3:

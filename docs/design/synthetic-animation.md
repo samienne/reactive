@@ -163,7 +163,11 @@ the committed motion, not from the cost.
   runs it directly (`lw run` added about 6.6 s per call against a 15 s
   episode), 16 threads, one episode at a time, and writes
   `progress.log` and `summary.csv`. It stops at a time budget, an
-  episode count, or below 50 GB free disk.
+  episode count, or below 50 GB free disk. An episode that runs past
+  600 s is killed and, like one that exits non-zero or leaves an
+  unreadable record, marked with `failed.json` and skipped. A failed
+  full-log rerun keeps the first record without the logs. A restart
+  may change only the operational keys (`OPERATIONAL` in the script).
   `tools/synthanim/dataset.py DIR` prints the label balance and the
   recovery rate by direction, effort and impulse.
 - Sampling. Stand task, 3 s; impulse uniform 6.3 to 33.6 N s (0.3 to
