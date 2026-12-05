@@ -106,9 +106,9 @@ purpose instead of using btl, so that the library stays independent.
   or worst over the K; its states (in the workspace, published as the
   best trajectory), `end`, `stepsRun` and `fell` are realisation 0's,
   run last for that reason. The log lacks the search seed, so robust
-  rollouts are not regenerable from it and their ghosts are dropped. The goal record
-  logs the conditions, so ghosts of non-robust windows replay the push
-  as the planner knew it.
+  rollouts are not regenerable from it and their ghosts are dropped.
+  The goal record logs the conditions, so ghosts of non-robust windows
+  replay the push as the planner knew it.
 - Each iteration mixes noise scales: sample `s` uses `sigma` times
   `sigmaScales[s % sigmaScaleCount]`. One scale of `sigma = 0.1` could not
   improve on the rest pose for the stand task (every perturbation was too
