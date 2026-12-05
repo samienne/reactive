@@ -37,7 +37,7 @@ namespace synthanim
      *
      * With a robust evaluation, cost combines the noise realisations and
      * stepsRun, end and the fell flag are realisation 0's; these records
-     * cannot be regenerated, as the log lacks the search seed.
+     * cannot be regenerated.
      */
     struct RolloutRecord
     {

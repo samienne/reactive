@@ -209,12 +209,13 @@ adding a parameter bumps that version, not `kEpisodeVersion`. The state
 row keeps the version 1 layout, which `valueFeatures` reads; the goal
 and drive rows sit in `Episode::goals` and `Episode::drives`. The drive
 row is `Search::committedControls` at the row's step, which is what
-the planner committed, not the noisy applied torque. The rollout records come from
-`Search::setRolloutObserver`; their margin is computed on every tenth
-rollout state only when an observer is set, so recording does not
-change the search. The contact forces of a row come from re-stepping the
-committed state without motor noise. `--record` rejects `--seeds` above
-1. The batch runner is `tools/synthanim/batch.py`.
+the planner committed, not the noisy applied torque. The rollout
+records come from `Search::setRolloutObserver`; their margin is
+computed on every tenth rollout state only when an observer is set, so
+recording does not change the search. The contact forces of a row come
+from re-stepping the committed state without motor noise. `--record`
+rejects `--seeds` above 1. The batch runner is
+`tools/synthanim/batch.py`.
 
 ## Value network (`valuenet.cpp`)
 

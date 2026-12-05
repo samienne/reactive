@@ -666,11 +666,10 @@ namespace
         episode.feet = uint32_t(footCount(model));
         episode.actuated = actuatedCount(model);
         episode.parameterVersion = kEpisodeParameterVersion;
-        episode.parameters =
-            episodeParameters(model,
-                kHeight,
-                options.effort,
-                options.conditions.noiseSeed);
+        episode.parameters = episodeParameters(model,
+            kHeight,
+            options.effort,
+            options.conditions.noiseSeed);
         EpisodeConfig& out = episode.config;
         out.seed = config.seed;
         out.effort = float(options.effort);

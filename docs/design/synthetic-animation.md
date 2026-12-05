@@ -159,12 +159,12 @@ the committed motion, not from the cost.
   noise seed as four 16-bit pieces so it stays exact in floats; 78
   floats). The block has its own version (2 since the seed) and length
   and only grows by appending, so new parameters such as load or
-  injury need no format bump. A biped
-  row grows from 36 to 51 floats (144 to 204 bytes), about 20 kB per
-  3 s episode. Version 1 files (the first night's data) still read,
-  with no goals, drives or parameters; the writer writes only version
-  2. The model has no load or injury yet, and the stand and step
-  tasks have no path goal, so those fields wait for the tasks.
+  injury need no format bump. A biped row grows from 36 to 51 floats
+  (144 to 204 bytes), which adds about 18 kB per 3 s episode. Version 1
+  files (the first night's data) still read, with no goals, drives or
+  parameters; the writer writes only version 2. The model has no load
+  or injury yet, and the stand and step tasks have no path goal, so
+  those fields wait for the tasks.
 - Trade-off. Every sampled rollout is kept (about 61 000 per 3 s
   episode, 1.5 MB), but without its spline, so a rollout cannot be
   replayed from the record; its start state is the window's row. The
@@ -525,8 +525,8 @@ push; wall time per run on 16 threads:
   19.75) make differences under about 5 % noise.
 - Quiet stance is unchanged in strategy: knee -0.20 rad, margin 0.10 m
   and bump growth (measured when the bump replays had no noise) stay at
-  the noiseless values; neither the noise nor
-  robust scoring makes the search bend the knees more or stand wider.
+  the noiseless values; neither the noise nor robust scoring makes the
+  search bend the knees more or stand wider.
 - Delay 0 is not the old default: a falling rollout shortens its
   window, so windows drift off the 0.1 s grid and the old rule can
   learn of the push later (legacy fails at 28.5 where delay 0
