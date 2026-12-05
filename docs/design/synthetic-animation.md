@@ -322,6 +322,47 @@ largest that recovered, in N s and body weight times seconds:
 - One seed and a bisection to about 4 %; thresholds near a cliff
   between planted and stepping are noisy.
 
+### Stability margins
+
+The owner's aim is that the search prefers poses the body's own
+stiffness keeps up, not a narrow balance a slight bump undoes. Two
+cost terms and three per-run metrics (`synthanim/stability.h`, printed
+in the `synthanimsearch` summary) address it.
+
+- `stabilityMargin` (default 1000): the margin of stability (Hof 2005),
+  the distance from the extrapolated centre of mass `x + vx / w0`,
+  `w0 = sqrt(g / l)`, to the nearer edge of the active contacts. A
+  squared hinge below 4 cm, ten times steeper outside the support.
+  Charged only while no foot swings: a step must carry it out of the
+  stance foot.
+- `contactMargin` (default 0): stance contacts near lift-off (normal
+  force below a tenth of body weight) or near the friction cone (above
+  0.7 mu). It hurts: it charges the heel unloading of the ankle
+  strategy, halving the push threshold, and worsens the step.
+- Metrics: `recovered` (no fall; at the end pitch below 0.15 rad,
+  contact points below 5 cm/s, centre of mass below 10 cm/s), the
+  minimum margin over quiet stance, and the frozen-plan bump test: the
+  committed controls replayed from 0.5 s with a 5 N s torso push
+  forward and backward and no re-planning, reporting the peak and
+  residual centre-of-mass deviation over 1 s against an unpushed replay.
+
+Seed 5, stand task. Quiet stance keeps the extrapolated centre of mass
+10 to 11 cm from the support edge, far above the 4 cm threshold, so the
+stand and step results do not change (stand is bitwise identical):
+
+| effort | min margin | knee   | bump growth (fwd/back) | residual |
+| ------ | ---------- | ------ | ---------------------- | -------- |
+| 0      | 0.112 m    | -0.016 | 8.3 / 8.5              | 2.7 cm   |
+| 0.5    | 0.104 m    | -0.195 | 4.0 / 4.0              | 0.8 cm   |
+| 1      | 0.106 m    | -0.396 | 3.4 / 3.4              | 0.8 cm   |
+
+Passive robustness comes from effort (gain), not from the margin term;
+a relaxed body does not return after a bump. Under a push the margin
+term matters: the largest forward push (0.1 s at 1.0 s, effort 0.5)
+that ends `recovered` rose from 27.1 to 33.7 N s, and at 30 N s the
+search without it staggers (margin -0.39 m, not recovered) while with
+it settles (stance foot motion cost 0.38 against 8.0).
+
 ## CPU and GPU
 
 Decision: CPU first.
