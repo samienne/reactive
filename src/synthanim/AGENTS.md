@@ -197,9 +197,17 @@ The compact per-episode record for training data, layout in the
 `writeEpisode` doxygen. Unlike the rollout log it is explicitly
 little-endian, float32 and versioned by `kEpisodeVersion` alone (bump
 it on any layout change), and its readers are `readEpisode` and
-`tools/synthanim/dataset.py`. It holds a committed state row every
-10 ms, one row per search window start, and one 24-byte record per
-sampled rollout. The rollout records come from
+`tools/synthanim/dataset.py`, which both still read version 1 (the
+writer writes only the current version). It holds the character
+parameter block, a committed state, goal and drive row every 10 ms, the
+same three rows per search window start, and one 24-byte record per
+sampled rollout. The parameter block has its own
+`kEpisodeParameterVersion` and length and only grows by appending, so
+adding a parameter bumps that version, not `kEpisodeVersion`. The state
+row keeps the version 1 layout, which `valueFeatures` reads; the goal
+and drive rows sit in `Episode::goals` and `Episode::drives`. The drive
+row is `Search::committedControls` at the row's step, which is what
+the planner committed, not the noisy applied torque. The rollout records come from
 `Search::setRolloutObserver`; their margin is computed on every tenth
 rollout state only when an observer is set, so recording does not
 change the search. The contact forces of a row come from re-stepping the

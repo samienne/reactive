@@ -143,10 +143,26 @@ the committed motion, not from the cost.
   every 10 ms, the state row at each search window's start, and one
   24-byte record per sampled rollout (window, iteration, sample, fell
   within the horizon, steps run, cost, smallest margin). A state row is
-  time, q, v, per contact an active flag and the normal force, and the
-  margin of stability. The labels: `hasRecovered` (strict: no fall and
-  at rest at the end), fell, the first fallen time, the smallest margin
-  and the final pitch. Layout: `episode.h`.
+  time, q, v, per contact (heel, ball, toe tip per foot) an active flag
+  and the normal force, and the margin of stability. The labels:
+  `hasRecovered` (strict: no fall and at rest at the end), fell, the
+  first fallen time, the smallest margin and the final pitch. Layout:
+  `episode.h`.
+- Format version 2 adds what later networks read, beyond the state:
+  per state row a goal row (stand height, swing foot, and per foot a
+  present flag, the heel target's x relative to the root and the time
+  until the goal; 8 floats for the biped) and a drive row (the
+  committed PD target of each actuated joint and the stiffness scale
+  `kpScale`; 7 floats), and in the header a character block (height,
+  mass, gravity, effort and gain scales, then per body length and mass
+  and per joint strength, gains, rest angle and range; 74 floats). The
+  block has its own version and length and only grows by appending, so
+  new parameters such as load or injury need no format bump. A biped
+  row grows from 36 to 51 floats (144 to 204 bytes), about 20 kB per
+  3 s episode. Version 1 files (the first night's data) still read,
+  with no goals, drives or parameters; the writer writes only version
+  2. The model has no load or injury yet, and the stand and step
+  tasks have no path goal, so those fields wait for the tasks.
 - Trade-off. Every sampled rollout is kept (about 61 000 per 3 s
   episode, 1.5 MB), but without its spline, so a rollout cannot be
   replayed from the record; its start state is the window's row. The
