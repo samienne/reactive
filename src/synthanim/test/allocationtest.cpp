@@ -104,6 +104,78 @@ void operator delete[](void* p, std::size_t, std::align_val_t) noexcept
     alignedFree(p);
 }
 
+void* operator new(std::size_t size, std::nothrow_t const&) noexcept
+{
+    try
+    {
+        return countedAlloc(size);
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+void* operator new[](std::size_t size, std::nothrow_t const&) noexcept
+{
+    try
+    {
+        return countedAlloc(size);
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+void* operator new(
+    std::size_t size, std::align_val_t align, std::nothrow_t const&) noexcept
+{
+    try
+    {
+        return countedAlignedAlloc(size, align);
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+void* operator new[](
+    std::size_t size, std::align_val_t align, std::nothrow_t const&) noexcept
+{
+    try
+    {
+        return countedAlignedAlloc(size, align);
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+void operator delete(void* p, std::nothrow_t const&) noexcept
+{
+    std::free(p);
+}
+
+void operator delete[](void* p, std::nothrow_t const&) noexcept
+{
+    std::free(p);
+}
+
+void operator delete(
+    void* p, std::align_val_t, std::nothrow_t const&) noexcept
+{
+    alignedFree(p);
+}
+
+void operator delete[](
+    void* p, std::align_val_t, std::nothrow_t const&) noexcept
+{
+    alignedFree(p);
+}
+
 TEST(SynthanimAllocation, alignedNewIsCounted)
 {
     struct alignas(64) Wide
