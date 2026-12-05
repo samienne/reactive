@@ -11,6 +11,8 @@
 #include <synthanim/valuenet.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -64,6 +66,20 @@ namespace
     constexpr double kBumpForce = 50.0;
     constexpr double kBumpTime = 0.5;
 
+    bool parseSeed(char const* text, uint64_t& seed)
+    {
+        char* end = nullptr;
+        errno = 0;
+        unsigned long long const value = std::strtoull(text, &end, 10);
+        if (!std::isdigit(static_cast<unsigned char>(text[0]))
+            || *end != '\0' || errno == ERANGE)
+        {
+            return false;
+        }
+        seed = value;
+        return true;
+    }
+
     void printUsage()
     {
         std::printf(
@@ -72,7 +88,7 @@ namespace
             "         [--sigma R] [--sigma-scales A,B,...] [--horizon K]\n"
             "         [--duration T] [--no-close] [--effort E]\n"
             "         [--push T,DURATION,FX[,BODY]] [--curb H]\n"
-            "         [--reaction-delay D] [--motor-noise S]\n"
+            "         [--reaction-delay D] [--motor-noise S] [--noise-seed S]\n"
             "         [--robust K] [--robust-mode mean|worst]\n"
             "         [--weight TERM=V]\n"
             "         [--log FILE] [--out FILE] [--out-stride K]\n"
@@ -113,7 +129,10 @@ namespace
             }
             else if (arg == "--seed")
             {
-                options.seed = std::strtoull(argv[++i], nullptr, 10);
+                if (!parseSeed(argv[++i], options.seed))
+                {
+                    return false;
+                }
             }
             else if (arg == "--seeds")
             {
@@ -172,8 +191,10 @@ namespace
             }
             else if (arg == "--noise-seed")
             {
-                options.conditions.noiseSeed =
-                    std::strtoull(argv[++i], nullptr, 10);
+                if (!parseSeed(argv[++i], options.conditions.noiseSeed))
+                {
+                    return false;
+                }
             }
             else if (arg == "--robust")
             {
