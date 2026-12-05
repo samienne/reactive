@@ -123,8 +123,9 @@ namespace synthanim
      * @brief One sampled rollout of a search, as seen by an observer.
      *
      * Sample 0 of iteration 0 is the window's proposal. minMargin is the
-     * smallest stability margin of every tenth state, the last robust
-     * realisation's when there are several.
+     * smallest stability margin of every tenth state. With a robust
+     * evaluation cost combines the realisations, and fell, stepsRun and
+     * minMargin are realisation 0's.
      */
     struct RolloutSummary
     {

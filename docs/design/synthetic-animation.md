@@ -151,7 +151,7 @@ the committed motion, not from the cost.
   episode, 1.5 MB), but without its spline, so a rollout cannot be
   replayed from the record; its start state is the window's row. The
   rollout margin is the minimum over every tenth state, and with robust
-  evaluation it is the last realisation's. Full `.rlog` (about 100 MB)
+  evaluation it is realisation 0's. Full `.rlog` (about 100 MB)
   and `.traj` files are kept only for a sampled fraction and for the
   first failures, rerun with logging; reruns are bitwise identical, and
   the runner checks that the labels agree.
@@ -480,7 +480,9 @@ voluntary decisions about 200 ms (not modelled).
   planner never knows the realisation.
 - `--robust K [--robust-mode mean|worst]`: each candidate is scored
   over K noise realisations, shared by all candidates of a window; it
-  costs K times the rollouts.
+  costs K times the rollouts. The cost is the mean or worst; the
+  states, end, steps run and fall of the result, as published, logged
+  and committed from, are realisation 0's.
 - The rollout log (since version 7) records the push and these settings.
 
 Seed 5, stand, 2 s (the driver default; stricter than the 3 s table

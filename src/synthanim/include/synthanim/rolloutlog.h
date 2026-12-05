@@ -34,6 +34,10 @@ namespace synthanim
      * regenerated exactly by stepping. steps is the horizon asked for;
      * stepsRun is below it when the motion fell. Sample 0 of iteration 0 is
      * the window's starting spline.
+     *
+     * With a robust evaluation, cost combines the noise realisations and
+     * stepsRun, end and the fell flag are realisation 0's; these records
+     * cannot be regenerated, as the log lacks the search seed.
      */
     struct RolloutRecord
     {

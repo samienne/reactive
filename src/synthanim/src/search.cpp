@@ -235,12 +235,11 @@ namespace synthanim
             return result;
         }
 
-        RolloutResult combined{};
+        RolloutResult result{};
         CostTerms sum{};
-        int longest = 0;
-        bool anyFell = false;
+        CostTerms worst{};
         simulated = 0;
-        for (int k = 0; k < samples; ++k)
+        for (int k = samples - 1; k >= 0; --k)
         {
             MotorNoiseState noise = startMotorNoise(seedFor(config_.seed,
                 uint32_t(window),
@@ -249,31 +248,31 @@ namespace synthanim
             RolloutInput noisy = input;
             noisy.noise = &conditions_.motorNoise;
             noisy.noiseState = &noise;
-            RolloutResult const result = rollout(noisy, workspace);
+            result = rollout(noisy, workspace);
             simulated += result.stepsRun;
             for (std::size_t t = 0; t < kTermCount; ++t)
             {
                 sum.value[t] += result.cost.value[t];
             }
             sum.total += result.cost.total;
-            if (k == 0 || result.cost.total > combined.cost.total)
+            if (k == samples - 1 || result.cost.total > worst.total)
             {
-                combined = result;
+                worst = result.cost;
             }
-            longest = std::max(longest, result.stepsRun);
-            anyFell = anyFell || result.fell;
         }
         if (conditions_.robustMode == RobustMode::Mean)
         {
             for (std::size_t t = 0; t < kTermCount; ++t)
             {
-                combined.cost.value[t] = sum.value[t] / samples;
+                result.cost.value[t] = sum.value[t] / samples;
             }
-            combined.cost.total = sum.total / samples;
+            result.cost.total = sum.total / samples;
         }
-        combined.stepsRun = longest;
-        combined.fell = anyFell;
-        return combined;
+        else
+        {
+            result.cost = worst;
+        }
+        return result;
     }
 
     void Search::publish(Workspace const& workspace,

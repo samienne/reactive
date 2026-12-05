@@ -102,8 +102,11 @@ purpose instead of using btl, so that the library stays independent.
   `Conditions::noiseSeed` and not by the search seed, so the seeds of
   `--seeds N` all face the same disturbances; a robust evaluation
   draws K realisations per window (shared by every candidate of that
-  window, seeded by window and k), so robust rollouts are not
-  regenerable from the log and their ghosts are dropped. The goal record
+  window, seeded by window and k). A robust result's cost is the mean
+  or worst over the K; its states (in the workspace, published as the
+  best trajectory), `end`, `stepsRun` and `fell` are realisation 0's,
+  run last for that reason. The log lacks the search seed, so robust
+  rollouts are not regenerable from it and their ghosts are dropped. The goal record
   logs the conditions, so ghosts of non-robust windows replay the push
   as the planner knew it.
 - Each iteration mixes noise scales: sample `s` uses `sigma` times
@@ -184,6 +187,9 @@ Each window writes its starting spline (iteration 0, sample 0) and every
 sample, flagged `kRolloutFell`, `kRolloutImproved` (beat the window's best
 so far) and `kRolloutFinal` (the one the window committed from; exactly one
 per window). `steps` is the horizon, `stepsRun` what was simulated.
+With a robust evaluation `cost` is the combined cost of the K
+realisations, and `stepsRun`, `end` and `kRolloutFell` are realisation
+0's.
 
 ## Episode file (`episode.cpp`, `synthanimsearch --record`)
 
