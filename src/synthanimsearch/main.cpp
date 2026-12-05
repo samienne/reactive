@@ -492,6 +492,7 @@ namespace
         Terrain const& terrain,
         std::vector<State> const& states,
         std::vector<Controls> const& controls,
+        double dt,
         Conditions const& conditions,
         double quietTime)
     {
@@ -519,6 +520,7 @@ namespace
                 terrain,
                 states,
                 controls,
+                dt,
                 forward,
                 1.0,
                 conditions));
@@ -527,6 +529,7 @@ namespace
                 terrain,
                 states,
                 controls,
+                dt,
                 backward,
                 1.0,
                 conditions));
@@ -999,6 +1002,7 @@ int main(int argc, char** argv)
         terrain,
         bestStates,
         bestControls,
+        config.dt,
         conditions,
         goal.stepFoot >= 0 ? duration - 0.5 : kBumpTime);
     std::printf("best seed %llu, committed cost %.4f |",

@@ -115,19 +115,21 @@ namespace synthanim
      * @brief Replays the controls with and without push, no re-planning.
      *
      * Both replays start from the first state at or after push.startTime
-     * and run for duration seconds; controls[i] drives the step from
-     * states[i], holding the last controls past the end. A fall stops the
-     * pushed replay and leaves peak and residual at the fall.
+     * and run for duration seconds of dt steps; controls[i] drives the
+     * step from states[i], holding the last controls past the end. A
+     * fall stops the pushed replay and leaves peak and residual at the
+     * fall.
      *
-     * Both replays have the run's push and its committed motor noise
-     * realisation from conditions, so push is their only difference.
-     * With motor noise they replay from states.front() to the start, to
-     * reach the realisation's state there.
+     * Both replays have the run's push and committed motor noise from
+     * conditions, so push is their only difference. With motor noise,
+     * states must begin at the run's first state and dt must be the
+     * run's.
      */
     BumpResult bumpTest(Model const& model,
         Terrain const& terrain,
         std::vector<State> const& states,
         std::vector<Controls> const& controls,
+        double dt,
         Push const& push,
         double duration,
         Conditions const& conditions = {});

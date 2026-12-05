@@ -12,6 +12,7 @@ using namespace synthanim;
 namespace
 {
     Support const kSupport{ false, -0.05, 0.15, 0.0 };
+    double const kDt = 0.001;
 
     std::vector<State> standStill(Model const& model,
         Terrain const& terrain,
@@ -19,12 +20,11 @@ namespace
         double seconds,
         std::vector<Controls>* controls)
     {
-        double const dt = 0.001;
         Controls const rest = restControls(model);
         std::vector<State> states{ state };
-        for (int i = 0; i < int(std::lround(seconds / dt)); ++i)
+        for (int i = 0; i < int(std::lround(seconds / kDt)); ++i)
         {
-            state = step(model, terrain, state, rest, dt);
+            state = step(model, terrain, state, rest, kDt);
             states.push_back(state);
             controls->push_back(rest);
         }
@@ -93,13 +93,13 @@ TEST(StabilityTest, BumpTestWithoutForceDoesNotDeviate)
     double const t = states.front().time + 0.2;
     Push const none{ 0, { 0.0, 0.0 }, t, 0.1 };
     BumpResult const still =
-        bumpTest(model, terrain, states, controls, none, 0.5);
+        bumpTest(model, terrain, states, controls, kDt, none, 0.5);
     EXPECT_FALSE(still.fell);
     EXPECT_EQ(0.0, still.peak);
 
     Push const bump{ 0, { 50.0, 0.0 }, t, 0.1 };
     BumpResult const bumped =
-        bumpTest(model, terrain, states, controls, bump, 0.5);
+        bumpTest(model, terrain, states, controls, kDt, bump, 0.5);
     EXPECT_GT(bumped.initial, 0.0);
     EXPECT_GE(bumped.peak, bumped.initial);
 }
@@ -122,12 +122,26 @@ TEST(StabilityTest, BumpTestReplaysTheRunsPushAndNoise)
     conditions.push = { 0, { 50.0, 0.0 }, t, 0.1 };
     conditions.motorNoise.scale = 0.1;
     BumpResult const still =
-        bumpTest(model, terrain, states, controls, none, 0.5, conditions);
+        bumpTest(model,
+            terrain,
+            states,
+            controls,
+            kDt,
+            none,
+            0.5,
+            conditions);
     EXPECT_EQ(0.0, still.peak);
 
     Push const bump{ 0, { -50.0, 0.0 }, t, 0.1 };
     BumpResult const bumped =
-        bumpTest(model, terrain, states, controls, bump, 0.5, conditions);
+        bumpTest(model,
+            terrain,
+            states,
+            controls,
+            kDt,
+            bump,
+            0.5,
+            conditions);
     EXPECT_GT(bumped.initial, 0.0);
 }
 

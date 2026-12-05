@@ -186,6 +186,7 @@ namespace synthanim
         Terrain const& terrain,
         std::vector<State> const& states,
         std::vector<Controls> const& controls,
+        double dt,
         Push const& push,
         double duration,
         Conditions const& conditions)
@@ -195,7 +196,6 @@ namespace synthanim
         {
             return result;
         }
-        double const dt = states[1].time - states[0].time;
         std::size_t start = 0;
         while (start + 1 < states.size()
             && states[start].time < push.startTime)
