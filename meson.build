@@ -1,7 +1,14 @@
 project('reactive', 'cpp', default_options: ['cpp_std=c++17', 'warning_level=3'])
 
+# Meson refuses global arguments in a subproject, so a superproject that
+# builds reactive as one sets its own.
 if target_machine.system() == 'windows'
-    add_global_arguments('/wd4251', '/bigobj', '/UNICODE', language : 'cpp')
+  windows_args = ['/wd4251', '/bigobj', '/UNICODE']
+  if meson.is_subproject()
+    add_project_arguments(windows_args, language: 'cpp')
+  else
+    add_global_arguments(windows_args, language: 'cpp')
+  endif
 endif
 
 # Third-party headers come in as system includes so their diagnostics stay out

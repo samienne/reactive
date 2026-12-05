@@ -22,9 +22,7 @@ source (a dragged camera) needs.
 Show one view's widget in one window only: the setup's signal state belongs
 to the context that evaluates it.
 
-`r3app` (`src/r3app`) is the small example: a fixed scene and a camera source
-that a drag sets, followed by `requestFrame()`. `animview` (`src/animview`)
-is the large one: its scene is a `Content` with marks, shadow and ghost
-toggles driven by inputs, and a playback applied in `beforeFrame`.
+`r3app` (`src/r3app`) is the example: a fixed scene and a camera source that
+a drag sets, followed by `requestFrame()`.
 
 For internals, see `AGENTS.md` in this directory.

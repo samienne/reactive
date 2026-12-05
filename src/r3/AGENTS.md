@@ -121,9 +121,8 @@ in `readme.md`; project-wide conventions are in the top-level `docs/`.
 - `forEach` throws from an update on a duplicate key, and its context must
   then be discarded; a `Driver` is then unusable.
 - A window hosts the setup signal through `r3ui::View` (`src/r3ui`), not
-  through anything in r3. `r3app` is the smallest user (a fixed `group`
-  and a camera source); `animview`'s `makeScene` is the largest, and
-  `animviewtest` drives it through a `Driver` (toggles, ghost identity).
+  through anything in r3. `r3app` is the example user (a fixed `group`
+  and a camera source).
 
 ## Traps
 
@@ -168,5 +167,5 @@ in `readme.md`; project-wide conventions are in the top-level `docs/`.
   timeout it cannot flush (the render thread may be hung), so it leaks the
   target instead of dropping it and throws `SnapshotTimeout`. The pass's
   other GPU objects may still sit in the queue, so after that throw a
-  caller must not release the pass or destroy the context; `r3shot` and
-  `animview` print the error and `std::_Exit`.
+  caller must not release the pass or destroy the context; `r3shot`
+  prints the error and calls `std::_Exit`.
