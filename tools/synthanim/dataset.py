@@ -14,7 +14,6 @@ import struct
 import sys
 
 MAGIC = b"SAEP"
-VERSION = 2
 _START = struct.Struct("<4sI")
 # After the version: dofs, contacts, state, window and rollout counts,
 # row size; version 2 adds feet, actuated, goal and drive row sizes.
@@ -214,7 +213,8 @@ class _V2Stats:
 
     def add(self, ep):
         self.rows += len(ep.drives)
-        self.heights.add(round(ep.parameters[0], 3))
+        if ep.parameters:
+            self.heights.add(round(ep.parameters[0], 3))
         for goal, drive in zip(ep.goals, ep.drives):
             if any(goal[2 + 3 * f] for f in range(ep.feet)):
                 self.goal_rows += 1
