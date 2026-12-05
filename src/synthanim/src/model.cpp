@@ -1,5 +1,7 @@
 #include <synthanim/model.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 
 namespace synthanim
@@ -162,6 +164,46 @@ namespace synthanim
         model.limits = { 10000.0, 20.0 };
         model.gravity = 9.81;
         return model;
+    }
+
+    EffortTone effortTone(double effort)
+    {
+        double const e = std::clamp(effort, 0.0, 1.0);
+        auto const scale = [e](double relaxed, double tense)
+        {
+            if (e < kDefaultEffort)
+            {
+                return std::pow(relaxed,
+                    (kDefaultEffort - e) / kDefaultEffort);
+            }
+            return std::pow(tense,
+                (e - kDefaultEffort) / (1.0 - kDefaultEffort));
+        };
+
+        double const bend = 0.05 * (e / kDefaultEffort);
+        EffortTone tone;
+        tone.hip = bend - 0.05;
+        tone.knee = -2.0 * bend;
+        tone.ankle = bend + 0.05;
+        tone.kpScale = scale(0.4, 2.0);
+        tone.kdScale = std::sqrt(tone.kpScale);
+        tone.effortWeightScale = scale(4.0, 0.25);
+        return tone;
+    }
+
+    void applyEffort(Model& model, EffortTone const& tone)
+    {
+        for (int hip : { kHipL, kHipR })
+        {
+            model.joints[hip].restAngle = tone.hip;
+            model.joints[hip + 1].restAngle = tone.knee;
+            model.joints[hip + 2].restAngle = tone.ankle;
+        }
+        for (int j = 0; j < model.jointCount; ++j)
+        {
+            model.joints[j].kp *= tone.kpScale;
+            model.joints[j].kd *= tone.kdScale;
+        }
     }
 
     std::string validate(Model const& model)

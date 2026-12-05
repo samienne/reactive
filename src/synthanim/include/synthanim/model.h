@@ -216,6 +216,43 @@ namespace synthanim
     Model makeHumanBiped(double height = 1.75, double mass = 75.0);
 
     /**
+     * @brief How relaxed or tense the biped stands.
+     *
+     * Rest angles of each hip, knee and ankle, the factors on every
+     * joint's kp and kd, and the factor on the effort cost weight.
+     */
+    struct EffortTone
+    {
+        double hip;
+        double knee;
+        double ankle;
+        double kpScale;
+        double kdScale;
+        double effortWeightScale;
+    };
+
+    /**
+     * @brief The effort that reproduces makeHumanBiped's own pose and gains.
+     */
+    constexpr double kDefaultEffort = 0.25;
+
+    /**
+     * @brief Blends the biped's tone from relaxed (0) to tense (1).
+     *
+     * At 0 the knees rest straight on their extension limit, the joints
+     * are soft and torque is expensive. At 1 the hips, knees and ankles
+     * bend with the hip kept over the same point of the foot, the joints
+     * are stiff and torque is cheap. Effort is clamped to [0, 1];
+     * kDefaultEffort gives exactly the makeHumanBiped values.
+     */
+    EffortTone effortTone(double effort);
+
+    /**
+     * @brief Sets a makeHumanBiped model's rest angles and gains to tone.
+     */
+    void applyEffort(Model& model, EffortTone const& tone);
+
+    /**
      * @brief Checks the model's invariants.
      *
      * @return An empty string when valid, otherwise what is wrong.

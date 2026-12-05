@@ -36,6 +36,7 @@ namespace
         uint64_t seed = 1;
         int seeds = 1;
         double duration = 0.0;
+        double effort = kDefaultEffort;
         bool close = true;
         int samples = 0;
         int iterations = 16;
@@ -56,7 +57,8 @@ namespace
             "usage: synthanimsearch [--task stand|step] [--threads N]\n"
             "         [--seed S] [--seeds N] [--samples N] [--iterations N]\n"
             "         [--sigma R] [--sigma-scales A,B,...] [--horizon K]\n"
-            "         [--duration T] [--no-close] [--weight TERM=V]\n"
+            "         [--duration T] [--no-close] [--effort E]\n"
+            "         [--weight TERM=V]\n"
             "         [--log FILE] [--out FILE] [--out-stride K] [--quiet]\n"
             "         [--bench]\n");
     }
@@ -103,6 +105,14 @@ namespace
             {
                 options.duration = std::atof(argv[++i]);
                 if (!(options.duration > 0.0))
+                {
+                    return false;
+                }
+            }
+            else if (arg == "--effort")
+            {
+                options.effort = std::atof(argv[++i]);
+                if (!(options.effort >= 0.0 && options.effort <= 1.0))
                 {
                     return false;
                 }
@@ -348,7 +358,7 @@ namespace
             maxPitch = std::max(maxPitch, std::abs(state.q[2]));
         }
 
-        std::printf("\n  time  pelvisY   pitch    comX  "
+        std::printf("\n  time  pelvisY   pitch    comX    comY  "
                     "heelL(x,y)        heelR(x,y)\n");
         for (std::size_t i = 0; i < states.size(); i += 200)
         {
@@ -358,11 +368,13 @@ namespace
             Vec2 const heelL = pointPosition(kin, model.contacts[0]);
             Vec2 const heelR = pointPosition(kin, model.contacts[2]);
             std::printf(
-                "%6.2f %8.4f %7.4f %7.4f  (%7.4f,%7.4f) (%7.4f,%7.4f)\n",
+                "%6.2f %8.4f %7.4f %7.4f %7.4f  (%7.4f,%7.4f) "
+                "(%7.4f,%7.4f)\n",
                 state.time,
                 state.q[1],
                 state.q[2],
                 com.x,
+                com.y,
                 heelL.x,
                 heelL.y,
                 heelR.x,
@@ -425,7 +437,9 @@ int main(int argc, char** argv)
         return 2;
     }
 
-    Model const model = makeHumanBiped(kHeight, kMass);
+    EffortTone const tone = effortTone(options.effort);
+    Model model = makeHumanBiped(kHeight, kMass);
+    applyEffort(model, tone);
     Terrain const terrain = flatTerrain();
     if (options.bench)
         return runBench(model, terrain);
@@ -436,6 +450,7 @@ int main(int argc, char** argv)
         0.0,
         0.0 };
     CostWeights weights;
+    weights.effort *= tone.effortWeightScale;
     double duration = 2.0;
     int samples = 128;
     if (options.task == "step")
