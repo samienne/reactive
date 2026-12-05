@@ -281,13 +281,44 @@ TEST(EpisodeTest, RejectsPartialStateRows)
     std::remove(path.c_str());
 }
 
-TEST(EpisodeTest, RejectsWritingVersionOne)
+TEST(EpisodeTest, RejectsGoalRowsInVersionOne)
 {
     Episode episode = sampleEpisode();
     episode.version = 1;
     std::string const path = tempPath("episode_version_one.saep");
     EXPECT_FALSE(writeEpisode(path, episode));
     std::remove(path.c_str());
+}
+
+TEST(EpisodeTest, RejectsUnknownVersion)
+{
+    Episode episode = sampleEpisode();
+    episode.version = kEpisodeVersion + 1;
+    std::string const path = tempPath("episode_version_next.saep");
+    EXPECT_FALSE(writeEpisode(path, episode));
+    std::remove(path.c_str());
+}
+
+TEST(EpisodeTest, RewritesVersionOneFileUnchanged)
+{
+    std::string const path = tempPath("episode_v1_in.saep");
+    ASSERT_TRUE(versionOneEpisode().save(path));
+    Episode read;
+    ASSERT_TRUE(readEpisode(path, read));
+    std::string const copy = tempPath("episode_v1_out.saep");
+    ASSERT_TRUE(writeEpisode(copy, read));
+
+    auto contents = [](std::string const& file)
+    {
+        std::ifstream in(file, std::ios::binary);
+        return std::vector<char>(std::istreambuf_iterator<char>(in),
+            std::istreambuf_iterator<char>());
+    };
+    std::vector<char> const original = contents(path);
+    std::vector<char> const rewritten = contents(copy);
+    std::remove(path.c_str());
+    std::remove(copy.c_str());
+    EXPECT_EQ(original, rewritten);
 }
 
 TEST(EpisodeTest, RejectsTruncatedFile)
@@ -307,6 +338,20 @@ TEST(EpisodeTest, RejectsTruncatedFile)
     Episode read;
     EXPECT_FALSE(readEpisode(path, read));
     std::remove(path.c_str());
+}
+
+TEST(EpisodeTest, StatesComeFromTheStateRows)
+{
+    Episode const episode = sampleEpisode();
+    std::vector<State> const states = episodeStates(episode);
+    ASSERT_EQ(2u, states.size());
+    uint32_t const size = rowSize(3, 2);
+    EXPECT_EQ(double(episode.states[size]), states[1].time);
+    EXPECT_EQ(double(episode.states[size + 1]), states[1].q[0]);
+    EXPECT_EQ(double(episode.states[size + 3]), states[1].q[2]);
+    EXPECT_EQ(double(episode.states[size + 4]), states[1].v[0]);
+    EXPECT_EQ(double(episode.states[size + 6]), states[1].v[2]);
+    EXPECT_EQ(0.0, states[1].q[3]);
 }
 
 TEST(EpisodeTest, StandingBipedIsLabelledRecovered)

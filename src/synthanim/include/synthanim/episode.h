@@ -83,7 +83,14 @@ namespace synthanim
         float minMargin = 0.0f;
     };
 
-    constexpr uint32_t kEpisodeVersion = 2;
+    /**
+     * @brief The current episode version, which new recordings carry.
+     *
+     * Version 3 has the layout of version 2; its recovered label is the
+     * windowed rest test of hasRecovered, where versions 1 and 2 judged
+     * the final state alone.
+     */
+    constexpr uint32_t kEpisodeVersion = 3;
 
     /**
      * @brief The contents of an episode file.
@@ -209,11 +216,23 @@ namespace synthanim
         std::vector<State> const& states);
 
     /**
-     * @brief Writes a version 2 episode, little-endian.
+     * @brief The committed states of an episode's state rows.
      *
-     * False when episode.version is not kEpisodeVersion, when the rows
-     * do not match the row sizes of dofs, contacts, feet and actuated,
-     * or on an I/O error.
+     * Time, q and v of each row, in double; empty when the rows do not
+     * match rowSize(dofs, contacts).
+     */
+    std::vector<State> episodeStates(Episode const& episode);
+
+    /**
+     * @brief Writes an episode of episode.version, little-endian.
+     *
+     * False when episode.version is not 1 to kEpisodeVersion, when the
+     * rows do not match the row sizes of dofs, contacts, feet and
+     * actuated, or on an I/O error.
+     *
+     * Version 1 leaves out feet, actuated, the two row sizes after them,
+     * the parameters and the goal and drive rows; versions 2 and 3 share
+     * the layout below.
      *
      * The file is the magic SAEP, then u32 version, dofs, contacts, state
      * count, window count, rollout count, row size, feet, actuated, goal
@@ -226,11 +245,10 @@ namespace synthanim
     bool writeEpisode(std::string const& path, Episode const& episode);
 
     /**
-     * @brief Reads a file written by writeEpisode, or a version 1 file.
+     * @brief Reads a file written by writeEpisode.
      *
-     * Version 1 lacks the four header fields after the row size, the
-     * parameter block, and the goal and drive rows. False on an I/O
-     * error, a different magic, an unknown version, or a short file.
+     * False on an I/O error, a different magic, an unknown version, or a
+     * short file.
      */
     bool readEpisode(std::string const& path, Episode& episode);
 } // namespace synthanim

@@ -58,7 +58,9 @@ namespace
         std::string recordPath;
         std::string valuePath;
         std::string episodePath;
+        std::string relabelPath;
         int outStride = 1;
+        bool dropRollouts = false;
         bool bench = false;
         bool quiet = false;
     };
@@ -94,6 +96,7 @@ namespace
             "         [--log FILE] [--out FILE] [--out-stride K]\n"
             "         [--record FILE] [--quiet]\n"
             "         [--value NET --episode FILE [--out-stride K]]\n"
+            "         [--relabel OUT --episode FILE [--drop-rollouts]]\n"
             "         [--bench]\n");
     }
 
@@ -114,6 +117,10 @@ namespace
             else if (arg == "--no-close")
             {
                 options.close = false;
+            }
+            else if (arg == "--drop-rollouts")
+            {
+                options.dropRollouts = true;
             }
             else if (!hasValue)
             {
@@ -290,6 +297,10 @@ namespace
             {
                 options.episodePath = argv[++i];
             }
+            else if (arg == "--relabel")
+            {
+                options.relabelPath = argv[++i];
+            }
             else if (arg == "--out-stride")
             {
                 options.outStride = std::max(1, std::atoi(argv[++i]));
@@ -303,7 +314,11 @@ namespace
         {
             return false;
         }
-        if (options.valuePath.empty() != options.episodePath.empty())
+        bool const readsEpisode =
+            !options.valuePath.empty() || !options.relabelPath.empty();
+        if (readsEpisode == options.episodePath.empty()
+            || (!options.valuePath.empty() && !options.relabelPath.empty())
+            || (options.dropRollouts && options.relabelPath.empty()))
         {
             return false;
         }
@@ -772,6 +787,49 @@ namespace
         }
         return 0;
     }
+
+    int relabel(Options const& options)
+    {
+        Episode episode;
+        if (!readEpisode(options.episodePath, episode))
+        {
+            std::fprintf(stderr,
+                "cannot read %s\n",
+                options.episodePath.c_str());
+            return 1;
+        }
+        Model model = makeHumanBiped(kHeight, kMass);
+        applyEffort(model, effortTone(episode.config.effort));
+        if (episode.dofs != uint32_t(dofCount(model))
+            || episode.contacts != uint32_t(model.contactCount))
+        {
+            std::fprintf(stderr, "the episode is not of the biped\n");
+            return 1;
+        }
+        bool const recovered = episode.labels.fell == 0
+            && hasRecovered(model, flatTerrain(), episodeStates(episode));
+        std::printf("recovered %u -> %u\n",
+            episode.labels.recovered,
+            recovered ? 1u : 0u);
+        episode.labels.recovered = recovered ? 1 : 0;
+        if (episode.version >= 2)
+        {
+            episode.version = kEpisodeVersion;
+        }
+        if (options.dropRollouts)
+        {
+            episode.windows.clear();
+            episode.rollouts.clear();
+        }
+        if (!writeEpisode(options.relabelPath, episode))
+        {
+            std::fprintf(stderr,
+                "cannot write %s\n",
+                options.relabelPath.c_str());
+            return 1;
+        }
+        return 0;
+    }
 } // namespace
 
 int main(int argc, char** argv)
@@ -785,6 +843,10 @@ int main(int argc, char** argv)
     if (!options.valuePath.empty())
     {
         return printValues(options);
+    }
+    if (!options.relabelPath.empty())
+    {
+        return relabel(options);
     }
 
     EffortTone const tone = effortTone(options.effort);

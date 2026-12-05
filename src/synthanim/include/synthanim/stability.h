@@ -64,20 +64,24 @@ namespace synthanim
         Support const& support);
 
     /**
-     * @brief Thresholds of hasRecovered at the final state.
+     * @brief Thresholds of hasRecovered over its rest window.
      */
     struct RecoveryLimits
     {
+        double window = 0.5;
         double pitch = 0.15;
         double contactSpeed = 0.05;
-        double comSpeed = 0.1;
+        double comTravel = 0.01;
     };
 
     /**
-     * @brief True when no state has fallen and the last one is at rest.
+     * @brief True when no state has fallen and the body rests over the
+     * final window.
      *
-     * At rest: root pitch, every contact point's speed and the centre of
-     * mass's speed below the limits.
+     * At rest: the states span the last limits.window seconds, and in
+     * each of them the root pitch and the speed of every contact point
+     * inside the terrain are below the limits. The centre of mass moves
+     * less than limits.comTravel horizontally over the window.
      */
     bool hasRecovered(Model const& model,
         Terrain const& terrain,

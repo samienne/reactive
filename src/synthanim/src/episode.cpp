@@ -422,13 +422,39 @@ namespace synthanim
         return labels;
     }
 
+    std::vector<State> episodeStates(Episode const& episode)
+    {
+        std::vector<State> states;
+        uint32_t const size = rowSize(episode.dofs, episode.contacts);
+        if (episode.dofs > uint32_t(kMaxDof)
+            || episode.states.size() % size != 0)
+        {
+            return states;
+        }
+        for (std::size_t at = 0; at < episode.states.size(); at += size)
+        {
+            float const* row = episode.states.data() + at;
+            State state{};
+            state.time = row[0];
+            for (uint32_t i = 0; i < episode.dofs; ++i)
+            {
+                state.q[i] = row[1 + i];
+                state.v[i] = row[1 + episode.dofs + i];
+            }
+            states.push_back(state);
+        }
+        return states;
+    }
+
     bool writeEpisode(std::string const& path, Episode const& episode)
     {
+        bool const extended = episode.version >= 2;
         uint32_t const size = rowSize(episode.dofs, episode.contacts);
-        uint32_t const goalSize = goalRowSize(episode.feet);
-        uint32_t const driveSize = driveRowSize(episode.actuated);
+        uint32_t const goalSize = extended ? goalRowSize(episode.feet) : 0;
+        uint32_t const driveSize =
+            extended ? driveRowSize(episode.actuated) : 0;
         std::size_t const count = episode.states.size() / size;
-        if (episode.version != kEpisodeVersion
+        if (episode.version < 1 || episode.version > kEpisodeVersion
             || episode.states.size() != count * size
             || episode.goals.size() != count * goalSize
             || episode.drives.size() != count * driveSize)
@@ -436,26 +462,32 @@ namespace synthanim
             return false;
         }
         Writer body;
-        body.u32(kEpisodeVersion);
+        body.u32(episode.version);
         body.u32(episode.dofs);
         body.u32(episode.contacts);
         body.u32(uint32_t(count));
         body.u32(uint32_t(episode.windows.size()));
         body.u32(uint32_t(episode.rollouts.size()));
         body.u32(size);
-        body.u32(episode.feet);
-        body.u32(episode.actuated);
-        body.u32(goalSize);
-        body.u32(driveSize);
+        if (extended)
+        {
+            body.u32(episode.feet);
+            body.u32(episode.actuated);
+            body.u32(goalSize);
+            body.u32(driveSize);
+        }
         writeConfig(body, episode.config);
         body.u32(episode.labels.recovered);
         body.u32(episode.labels.fell);
         body.f32(episode.labels.fallTime);
         body.f32(episode.labels.minMargin);
         body.f32(episode.labels.finalPitch);
-        body.u32(episode.parameterVersion);
-        body.u32(uint32_t(episode.parameters.size()));
-        body.row(episode.parameters);
+        if (extended)
+        {
+            body.u32(episode.parameterVersion);
+            body.u32(uint32_t(episode.parameters.size()));
+            body.row(episode.parameters);
+        }
         for (std::size_t i = 0; i < count; ++i)
         {
             body.span(episode.states.data() + i * size, size);
@@ -509,7 +541,7 @@ namespace synthanim
         Reader in(std::move(bytes));
         Episode result;
         result.version = in.u32();
-        if (result.version != 1 && result.version != kEpisodeVersion)
+        if (result.version < 1 || result.version > kEpisodeVersion)
         {
             return false;
         }

@@ -17,7 +17,9 @@ MAGIC = b"SAEP"
 _START = struct.Struct("<4sI")
 # After the version: dofs, contacts, state, window and rollout counts,
 # row size; version 2 adds feet, actuated, goal and drive row sizes.
-_HEAD = {1: struct.Struct("<6I"), 2: struct.Struct("<10I")}
+# Version 3 has the layout of version 2 and the windowed recovered label.
+_HEAD = {1: struct.Struct("<6I"), 2: struct.Struct("<10I"),
+         3: struct.Struct("<10I")}
 _PARAMETER_HEAD = struct.Struct("<2I")
 _CONFIG = struct.Struct("<QfIfffiffIIIffI")
 _LABELS = struct.Struct("<IIfff")
@@ -101,13 +103,13 @@ def _take(f, fmt, path):
 
 
 def read_episode(path, header_only=False, rollouts=True):
-    """Reads a version 1 or 2 episode file; header_only skips the arrays,
+    """Reads a version 1 to 3 episode file; header_only skips the arrays,
     rollouts=False the windows and rollout records."""
     ep = Episode()
     with open(path, "rb") as f:
         magic, ep.version = _take(f, _START, path)
         if magic != MAGIC or ep.version not in _HEAD:
-            raise ValueError("%s: not a version 1 or 2 episode" % path)
+            raise ValueError("%s: not a version 1 to 3 episode" % path)
         head = _take(f, _HEAD[ep.version], path)
         (ep.dofs, ep.contacts, ep.state_count, ep.window_count,
          ep.rollout_count, ep.row_size) = head[:6]

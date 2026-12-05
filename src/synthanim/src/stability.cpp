@@ -142,21 +142,40 @@ namespace synthanim
                 return false;
             }
         }
-        Kinematics const kin = computeKinematics(model, states.back());
-        if (std::abs(kin.angle[0]) >= limits.pitch)
+        double const start = states.back().time - limits.window + 1e-6;
+        if (states.front().time > start)
         {
             return false;
         }
-        for (int c = 0; c < model.contactCount; ++c)
+        std::size_t first = states.size() - 1;
+        while (first > 0 && states[first - 1].time >= start)
         {
-            Vec2 const v = pointVelocity(kin, model.contacts[c]);
-            if (std::sqrt(dot(v, v)) >= limits.contactSpeed)
+            --first;
+        }
+        for (std::size_t i = first; i < states.size(); ++i)
+        {
+            Kinematics const kin = computeKinematics(model, states[i]);
+            if (std::abs(kin.angle[0]) >= limits.pitch)
             {
                 return false;
             }
+            for (int c = 0; c < model.contactCount; ++c)
+            {
+                Vec2 const p = pointPosition(kin, model.contacts[c]);
+                if (queryTerrain(terrain, p).depth <= 0.0)
+                {
+                    continue;
+                }
+                Vec2 const v = pointVelocity(kin, model.contacts[c]);
+                if (std::sqrt(dot(v, v)) >= limits.contactSpeed)
+                {
+                    return false;
+                }
+            }
         }
-        Vec2 const v = comVelocity(model, kin);
-        return std::sqrt(dot(v, v)) < limits.comSpeed;
+        double const travel = centerOfMass(model, states.back()).x
+            - centerOfMass(model, states[first]).x;
+        return std::abs(travel) < limits.comTravel;
     }
 
     double minStabilityMargin(Model const& model,

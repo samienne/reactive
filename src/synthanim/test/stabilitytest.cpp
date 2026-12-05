@@ -79,6 +79,88 @@ TEST(StabilityTest, StandingBipedIsSupportedAndRecovered)
     EXPECT_FALSE(hasRecovered(model, terrain, moving));
 }
 
+TEST(StabilityTest, ContactSlidingEarlyInTheWindowHasNotRecovered)
+{
+    Model const model = makeHumanBiped();
+    Terrain const terrain = flatTerrain();
+    std::vector<Controls> controls;
+    std::vector<State> states = standStill(model,
+        terrain,
+        test::settledState(model, terrain, 0.5),
+        0.5,
+        &controls);
+    ASSERT_TRUE(hasRecovered(model, terrain, states));
+
+    states[states.size() / 2].v[0] = 0.2;
+    EXPECT_FALSE(hasRecovered(model, terrain, states));
+}
+
+TEST(StabilityTest, CreepingBodyHasNotRecovered)
+{
+    Model const model = makeHumanBiped();
+    Terrain const terrain = flatTerrain();
+    std::vector<Controls> controls;
+    std::vector<State> const still = standStill(model,
+        terrain,
+        test::settledState(model, terrain, 0.5),
+        0.5,
+        &controls);
+    double const t0 = still.front().time;
+    double const span = still.back().time - t0;
+    double const drift = centerOfMass(model, still.back()).x
+        - centerOfMass(model, still.front()).x;
+    auto creep = [&](double travel)
+    {
+        std::vector<State> states = still;
+        for (State& state : states)
+        {
+            state.q[0] += (travel - drift) * (state.time - t0) / span;
+        }
+        return states;
+    };
+
+    EXPECT_FALSE(hasRecovered(model, terrain, creep(0.0185)));
+    EXPECT_TRUE(hasRecovered(model, terrain, creep(0.005)));
+}
+
+TEST(StabilityTest, AirborneToeTipMayMove)
+{
+    Model const model = makeHumanBiped();
+    Terrain const terrain = flatTerrain();
+    std::vector<Controls> controls;
+    std::vector<State> states = standStill(model,
+        terrain,
+        test::settledState(model, terrain, 0.5),
+        0.5,
+        &controls);
+    std::size_t const toe = std::size_t(rootDofCount(model) + kMtpL);
+    for (State& state : states)
+    {
+        state.q[toe] += 0.3;
+    }
+    states.back().v[toe] = 2.0;
+    Kinematics const kin = computeKinematics(model, states.back());
+    Vec2 const tip = pointPosition(kin,
+        model.contacts[footContact(0, kToeTipContact)]);
+    ASSERT_LT(queryTerrain(terrain, tip).depth, 0.0);
+
+    EXPECT_TRUE(hasRecovered(model, terrain, states));
+}
+
+TEST(StabilityTest, HistoryShorterThanTheWindowHasNotRecovered)
+{
+    Model const model = makeHumanBiped();
+    Terrain const terrain = flatTerrain();
+    std::vector<Controls> controls;
+    std::vector<State> const states = standStill(model,
+        terrain,
+        test::settledState(model, terrain, 0.5),
+        0.4,
+        &controls);
+
+    EXPECT_FALSE(hasRecovered(model, terrain, states));
+}
+
 TEST(StabilityTest, BumpTestWithoutForceDoesNotDeviate)
 {
     Model const model = makeHumanBiped();

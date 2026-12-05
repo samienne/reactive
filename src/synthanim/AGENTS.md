@@ -153,6 +153,12 @@ purpose instead of using btl, so that the library stays independent.
   without a push). Without it a forward push above about 13 N s left
   the stand in a steady forward shuffle, leaning 7 degrees, that never
   came to rest.
+- `hasRecovered` judges rest over a window (`RecoveryLimits::window`),
+  not the final state: a forward shuffle meets the instantaneous limits
+  on some 10 ms and not on the next. Contact speed counts only points
+  inside the terrain (the dynamics' own contact test), so the passive
+  toe tips may wobble in the air. Fewer states than the window is not
+  at rest.
 - `stabilityMargin` uses the margin of stability (Hof 2005): the
   extrapolated centre of mass `x + vx / w0`, `w0 = sqrt(g / l)`, to the
   nearer edge of the active contacts. It is charged only while no foot
@@ -206,7 +212,12 @@ The compact per-episode record for training data, layout in the
 little-endian, float32 and versioned by `kEpisodeVersion` alone (bump
 it on any layout change), and its readers are `readEpisode` and
 `tools/synthanim/dataset.py`, which both still read version 1 (the
-writer writes only the current version). It holds the character
+writer writes any known version, so `synthanimsearch --relabel` can
+rewrite a version 1 file). Version 3 changed only the meaning of
+`recovered`, to the windowed rest test of `hasRecovered`; `--relabel`
+recomputes it from the 10 ms state rows, keeps `fell`, and lifts a
+version 2 file to 3, while a relabelled version 1 file stays version 1
+(its layout has no room for the drive rows). It holds the character
 parameter block, a committed state, goal and drive row every 10 ms, the
 same three rows per search window start, and one 24-byte record per
 sampled rollout. The parameter block has its own
