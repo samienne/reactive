@@ -15,10 +15,12 @@
 #include "glpipeline.h"
 #include "gldispatchedcontext.h"
 #include "glrendercontext.h"
+#include "drawsort.h"
 
 #include "basicfence.h"
 #include "rendercommand.h"
 #include "commandbuffer.h"
+#include "framebufferimpl.h"
 
 #include "debug.h"
 
@@ -29,61 +31,55 @@
 #include <tracy/Tracy.hpp>
 
 #include <algorithm>
+#include <cassert>
+#include <climits>
 #include <exception>
 #include <optional>
 #include <variant>
+#include <vector>
 
 namespace ase
 {
 
+struct DrawScratch
+{
+    DrawSort sort;
+    std::vector<DrawKey> keys;
+    std::vector<RenderCommand> commands;
+};
+
 namespace
 {
-    bool compareCommand(RenderCommand const& c1, RenderCommand const& c2)
+    void sortDraws(
+            DrawScratch& scratch,
+            CommandBuffer::Iterator begin,
+            CommandBuffer::Iterator end)
     {
-        assert(std::holds_alternative<DrawCommand>(c1) &&
-                std::holds_alternative<DrawCommand>(c2));
-
-        DrawCommand const& d1 = std::get<DrawCommand>(c1);
-        DrawCommand const& d2 = std::get<DrawCommand>(c2);
-
-        if (d1.getFramebuffer() != d2.getFramebuffer())
+        if (end - begin < 2)
         {
-            return d1.getFramebuffer() < d2.getFramebuffer();
+            return;
         }
 
-        GlPipeline const& pipeline1 = d1.getPipeline().getImpl<GlPipeline>();
-        GlPipeline const& pipeline2 = d2.getPipeline().getImpl<GlPipeline>();
-
-        if (pipeline1.isBlendEnabled() != pipeline2.isBlendEnabled())
-            return pipeline2.isBlendEnabled();
-
-        if (pipeline1.isBlendEnabled())
+        scratch.keys.clear();
+        for (auto i = begin; i != end; ++i)
         {
-            // Back to front: under GL_LESS a larger z is farther.
-            if (d1.getZ() != d2.getZ())
-                return d1.getZ() > d2.getZ();
+            DrawCommand const& draw = std::get<DrawCommand>(*i);
+            scratch.keys.push_back(DrawKey{
+                    &draw.getFramebuffer().getImpl<FramebufferImpl>(),
+                    draw.getPipeline().getImpl<GlPipeline>().isBlendEnabled(),
+                    draw.getZ()
+                    });
         }
 
-        // Sort by textures
-        if (d1.getTextures() != d2.getTextures())
-            return d1.getTextures() < d2.getTextures();
-
-        // Sort by program
-        if (pipeline1.getProgram() != pipeline2.getProgram())
-            return pipeline1.getProgram() < pipeline2.getProgram();
-
-        // Sort by VertexBuffer
-        if (d1.getVertexBuffer() != d2.getVertexBuffer())
-            return d1.getVertexBuffer() < d2.getVertexBuffer();
-
-        if (d1.getIndexBuffer() != d2.getIndexBuffer())
-            return d1.getIndexBuffer() < d2.getIndexBuffer();
-
-        // Sort by uniforms
-        if (d1.getUniforms() != d2.getUniforms())
-            return d1.getUniforms() < d2.getUniforms();
-
-        return d1.getZ() > d2.getZ();
+        // MSVC's stable_sort rejects the over-aligned commands in its buffer,
+        // so this sorts indices and then moves the commands into place.
+        scratch.commands.clear();
+        for (size_t i : scratch.sort.sort(scratch.keys))
+        {
+            scratch.commands.push_back(std::move(begin[i]));
+        }
+        std::move(scratch.commands.begin(), scratch.commands.end(), begin);
+        scratch.commands.clear();
     }
 
     std::optional<ReadbackImage> readPixels(Vector2i size)
@@ -128,7 +124,8 @@ namespace
 
 GlRenderState::GlRenderState(GlDispatchedContext& dispatcher) :
     dispatcher_(dispatcher),
-    drain_(std::make_shared<FenceDrain>())
+    drain_(std::make_shared<FenceDrain>()),
+    drawScratch_(std::make_unique<DrawScratch>())
 {
     dispatcher_.dispatch([](Dispatched, GlFunctions const&)
     {
@@ -197,7 +194,7 @@ void GlRenderState::submit(CommandBuffer&& commands)
                 while (e != commands.end() && std::holds_alternative<DrawCommand>(*e))
                     ++e;
 
-                std::sort(b, e, compareCommand);
+                sortDraws(*drawScratch_, b, e);
                 b = e;
             }
         }
@@ -455,6 +452,20 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
             }
         }
 
+        if (cullMode_ != pipeline.getCullMode())
+        {
+            cullMode_ = pipeline.getCullMode();
+            if (cullMode_ == CullMode::Off)
+            {
+                glDisable(GL_CULL_FACE);
+            }
+            else
+            {
+                glEnable(GL_CULL_FACE);
+                glCullFace(cullMode_ == CullMode::Back ? GL_BACK : GL_FRONT);
+            }
+        }
+
         if (blendEnabled_)
         {
             GLenum const src = blendModeToGl(pipeline.getSrcFactor());
@@ -539,16 +550,37 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
             }
         }
 
-        if (ibo)
+        uint32_t const instances = command.getInstanceCount();
+        assert(instances <= INT_MAX);
+        if (ibo && instances == 1)
         {
             ZoneScopedN("glDrawElement");
             glDrawElements(mode, static_cast<GLsizei>(count),
                     GL_UNSIGNED_INT, 0);
         }
-        else
+        else if (ibo)
+        {
+            ZoneScopedN("glDrawElementsInstanced");
+            gl.glDrawElementsInstanced(
+                    mode,
+                    static_cast<GLsizei>(count),
+                    GL_UNSIGNED_INT,
+                    0,
+                    static_cast<GLsizei>(instances));
+        }
+        else if (instances == 1)
         {
             ZoneScopedN("glDrawArarys");
             glDrawArrays(mode, 0, static_cast<GLsizei>(count));
+        }
+        else
+        {
+            ZoneScopedN("glDrawArraysInstanced");
+            gl.glDrawArraysInstanced(
+                    mode,
+                    0,
+                    static_cast<GLsizei>(count),
+                    static_cast<GLsizei>(instances));
         }
         }
     }

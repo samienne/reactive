@@ -76,6 +76,8 @@ void GlDispatchedContext::setGlFunctions(GlFunctions gl)
     assert(gl.glBindVertexArray);
     assert(gl.glDeleteVertexArrays);
     assert(gl.glBindBufferRange);
+    assert(gl.glDrawArraysInstanced);
+    assert(gl.glDrawElementsInstanced);
     assert(gl.glGetUniformBlockIndex);
     assert(gl.glActiveTexture);
     assert(gl.glGenRenderbuffers);

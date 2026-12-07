@@ -439,7 +439,8 @@ namespace bq::signal
             >>
         AnySignal(U&& value) :
             Signal<void, Ts...>(makeTypelessSignal<Ts...>(
-                        constant(static_cast<V>(std::forward<U>(value)))))
+                        signal::constant(static_cast<V>(
+                                std::forward<U>(value)))))
         {
         }
 

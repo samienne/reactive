@@ -49,7 +49,7 @@ namespace bq::signal
             if constexpr (IsSignalObject<std::decay_t<T>>::value)
                 return std::forward<T>(t);
             else
-                return constant(std::forward<T>(t));
+                return signal::constant(std::forward<T>(t));
         }
     } // namespace detail
 
