@@ -8,8 +8,8 @@ pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count and
 draw order notes against `882e35a7` (2026-12-27); the texture note against
 `f1784a9a` (2026-12-03); the WGL pixel format note against `bd81421e`
 (2027-01-01); the shader interface section against `43658e69` (2026-11-12);
-the format note against `ede84a6b` (2026-11-11); the command buffer section
-against `1da30d6a` (2026-11-11).*
+the format note and the command buffer section against `a6d29e4d`
+(2026-11-12).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
