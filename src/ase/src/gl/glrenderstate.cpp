@@ -15,10 +15,12 @@
 #include "glpipeline.h"
 #include "gldispatchedcontext.h"
 #include "glrendercontext.h"
+#include "drawsort.h"
 
 #include "basicfence.h"
 #include "rendercommand.h"
 #include "commandbuffer.h"
+#include "framebufferimpl.h"
 
 #include "debug.h"
 
@@ -32,58 +34,21 @@
 #include <exception>
 #include <optional>
 #include <variant>
+#include <vector>
 
 namespace ase
 {
 
 namespace
 {
-    bool compareCommand(RenderCommand const& c1, RenderCommand const& c2)
+    DrawKey drawKey(RenderCommand const& command)
     {
-        assert(std::holds_alternative<DrawCommand>(c1) &&
-                std::holds_alternative<DrawCommand>(c2));
-
-        DrawCommand const& d1 = std::get<DrawCommand>(c1);
-        DrawCommand const& d2 = std::get<DrawCommand>(c2);
-
-        if (d1.getFramebuffer() != d2.getFramebuffer())
-        {
-            return d1.getFramebuffer() < d2.getFramebuffer();
-        }
-
-        GlPipeline const& pipeline1 = d1.getPipeline().getImpl<GlPipeline>();
-        GlPipeline const& pipeline2 = d2.getPipeline().getImpl<GlPipeline>();
-
-        if (pipeline1.isBlendEnabled() != pipeline2.isBlendEnabled())
-            return pipeline2.isBlendEnabled();
-
-        if (pipeline1.isBlendEnabled())
-        {
-            // Back to front: under GL_LESS a larger z is farther.
-            if (d1.getZ() != d2.getZ())
-                return d1.getZ() > d2.getZ();
-        }
-
-        // Sort by textures
-        if (d1.getTextures() != d2.getTextures())
-            return d1.getTextures() < d2.getTextures();
-
-        // Sort by program
-        if (pipeline1.getProgram() != pipeline2.getProgram())
-            return pipeline1.getProgram() < pipeline2.getProgram();
-
-        // Sort by VertexBuffer
-        if (d1.getVertexBuffer() != d2.getVertexBuffer())
-            return d1.getVertexBuffer() < d2.getVertexBuffer();
-
-        if (d1.getIndexBuffer() != d2.getIndexBuffer())
-            return d1.getIndexBuffer() < d2.getIndexBuffer();
-
-        // Sort by uniforms
-        if (d1.getUniforms() != d2.getUniforms())
-            return d1.getUniforms() < d2.getUniforms();
-
-        return d1.getZ() > d2.getZ();
+        DrawCommand const& draw = std::get<DrawCommand>(command);
+        return DrawKey{
+                &draw.getFramebuffer().getImpl<FramebufferImpl>(),
+                draw.getPipeline().getImpl<GlPipeline>().isBlendEnabled(),
+                draw.getZ()
+                };
     }
 
     std::optional<ReadbackImage> readPixels(Vector2i size)
@@ -124,7 +89,6 @@ namespace
         return image;
     }
 } // anonymous namespace
-
 
 GlRenderState::GlRenderState(GlDispatchedContext& dispatcher) :
     dispatcher_(dispatcher),
@@ -197,7 +161,7 @@ void GlRenderState::submit(CommandBuffer&& commands)
                 while (e != commands.end() && std::holds_alternative<DrawCommand>(*e))
                     ++e;
 
-                std::sort(b, e, compareCommand);
+                sortDraws(b, e, drawKey);
                 b = e;
             }
         }
