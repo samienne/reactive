@@ -31,7 +31,9 @@
 #include <tracy/Tracy.hpp>
 
 #include <algorithm>
+#include <cassert>
 #include <exception>
+#include <limits>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -517,16 +519,37 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
             }
         }
 
-        if (ibo)
+        uint32_t const instances = command.getInstanceCount();
+        assert(instances <= (std::numeric_limits<GLsizei>::max)());
+        if (ibo && instances == 1)
         {
             ZoneScopedN("glDrawElement");
             glDrawElements(mode, static_cast<GLsizei>(count),
                     GL_UNSIGNED_INT, 0);
         }
-        else
+        else if (ibo)
+        {
+            ZoneScopedN("glDrawElementsInstanced");
+            gl.glDrawElementsInstanced(
+                    mode,
+                    static_cast<GLsizei>(count),
+                    GL_UNSIGNED_INT,
+                    0,
+                    static_cast<GLsizei>(instances));
+        }
+        else if (instances == 1)
         {
             ZoneScopedN("glDrawArarys");
             glDrawArrays(mode, 0, static_cast<GLsizei>(count));
+        }
+        else
+        {
+            ZoneScopedN("glDrawArraysInstanced");
+            gl.glDrawArraysInstanced(
+                    mode,
+                    0,
+                    static_cast<GLsizei>(count),
+                    static_cast<GLsizei>(instances));
         }
         }
     }

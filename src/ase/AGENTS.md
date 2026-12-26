@@ -4,8 +4,8 @@
 `5a26b28f` (2026-11-22); the fence and backpressure notes against `f1595378`
 (2026-11-22); the GL state cache note against `51acd0f9` (2026-12-03); the
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
-pause note against `b2a9a4aa` (2026-11-28); the cull mode and draw order
-notes against `3e17b9d3` (2026-12-04).*
+pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count
+and draw order notes against `3e17b9d3` (2026-12-04).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -258,6 +258,11 @@ are in the top-level `docs/`.
   next object it creates, and deletes run on the transfer queue, which can be
   another context sharing the names, so a name match can be a different object.
   Key any newly cached object the same way.
+- **A draw carries an instance count** (`CommandBuffer::push`, default 1).
+  GL keeps `glDrawElements`/`glDrawArrays` for 1 and uses the `*Instanced`
+  calls otherwise, so 0 draws nothing. ase has no per-instance vertex data:
+  a shader indexes its own uniform data with `gl_InstanceID`. The count is
+  not a sort key. The dummy queue ignores draws, count included.
 - **The GL queue sorts each run of consecutive draws** (stable, in
   `GlRenderState::submit`): grouped by framebuffer in order of first
   appearance in the run, opaque before blended, and blended back to front by
