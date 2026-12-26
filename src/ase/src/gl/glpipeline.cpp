@@ -14,13 +14,15 @@ namespace ase
 GlPipeline::GlPipeline(
         GlRenderContext& /*context*/,
         Program program,
-        VertexSpec vertexSpec
+        VertexSpec vertexSpec,
+        CullMode cullMode
         ) :
     program_(std::move(program)),
     vertexSpec_(vertexSpec),
     srcFactor_(BlendMode::Zero),
     dstFactor_(BlendMode::Zero),
-    blendEnabled_(false)
+    blendEnabled_(false),
+    cullMode_(cullMode)
 {
 }
 
@@ -29,13 +31,15 @@ GlPipeline::GlPipeline(
         Program program,
         VertexSpec vertexSpec,
         BlendMode srcFactor,
-        BlendMode dstFactor
+        BlendMode dstFactor,
+        CullMode cullMode
         ) :
     program_(std::move(program)),
     vertexSpec_(vertexSpec),
     srcFactor_(srcFactor),
     dstFactor_(dstFactor),
-    blendEnabled_(true)
+    blendEnabled_(true),
+    cullMode_(cullMode)
 {
 }
 
@@ -45,7 +49,8 @@ bool GlPipeline::operator==(GlPipeline const& rhs) const
         && vertexSpec_ == rhs.vertexSpec_
         && blendEnabled_ == rhs.blendEnabled_
         && srcFactor_ == rhs.srcFactor_
-        && dstFactor_ == rhs.dstFactor_;
+        && dstFactor_ == rhs.dstFactor_
+        && cullMode_ == rhs.cullMode_;
 }
 
 bool GlPipeline::operator!=(GlPipeline const& rhs) const
@@ -54,7 +59,8 @@ bool GlPipeline::operator!=(GlPipeline const& rhs) const
         || vertexSpec_ != rhs.vertexSpec_
         || blendEnabled_ != rhs.blendEnabled_
         || srcFactor_ != rhs.srcFactor_
-        || dstFactor_ != rhs.dstFactor_;
+        || dstFactor_ != rhs.dstFactor_
+        || cullMode_ != rhs.cullMode_;
 }
 
 bool GlPipeline::operator<(GlPipeline const& rhs) const
@@ -71,7 +77,10 @@ bool GlPipeline::operator<(GlPipeline const& rhs) const
     if (program_ != rhs.program_)
         return program_ < rhs.program_;
 
-    return vertexSpec_ < rhs.vertexSpec_;
+    if (vertexSpec_ != rhs.vertexSpec_)
+        return vertexSpec_ < rhs.vertexSpec_;
+
+    return cullMode_ < rhs.cullMode_;
 }
 
 Program const& GlPipeline::getProgram() const
@@ -97,6 +106,11 @@ BlendMode GlPipeline::getSrcFactor() const
 BlendMode GlPipeline::getDstFactor() const
 {
     return dstFactor_;
+}
+
+CullMode GlPipeline::getCullMode() const
+{
+    return cullMode_;
 }
 
 } // namespace

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cullmode.h"
 #include "fence.h"
 #include "vector.h"
 
@@ -75,6 +76,7 @@ namespace ase
         std::vector<std::optional<btl::UniqueId>> activeTextures_;
         bool enableDepthWrite_ = true;
         bool blendEnabled_ = false;
+        CullMode cullMode_ = CullMode::Off;
     };
 } // namespace ase
 

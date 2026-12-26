@@ -419,6 +419,20 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
             }
         }
 
+        if (cullMode_ != pipeline.getCullMode())
+        {
+            cullMode_ = pipeline.getCullMode();
+            if (cullMode_ == CullMode::Off)
+            {
+                glDisable(GL_CULL_FACE);
+            }
+            else
+            {
+                glEnable(GL_CULL_FACE);
+                glCullFace(cullMode_ == CullMode::Back ? GL_BACK : GL_FRONT);
+            }
+        }
+
         if (blendEnabled_)
         {
             GLenum const src = blendModeToGl(pipeline.getSrcFactor());
