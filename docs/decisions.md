@@ -4,8 +4,8 @@
 entries against `3ba9415` (2026-09-28); the pixel readback entry against
 `5a26b28f` (2026-11-22); the fence and backpressure entries against
 `f1595378` (2026-11-22); the remote window adapter in the frame loop entry
-against `b35b75f0` (2026-11-29); the draw order entry against `3e17b9d3`
-(2026-12-04).*
+against `b35b75f0` (2026-11-29); the draw order entry against `882e35a7`
+(2026-12-27).*
 
 Why non-obvious choices were made, so they are not re-litigated. Newest first.
 Each entry is intentionally short: the decision and its rationale.
