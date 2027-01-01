@@ -459,7 +459,15 @@ WglWindow::WglWindow(WglPlatform& platform, RenderContext& context,
         throw std::runtime_error("Unable to create window");
 
     hdc_ = GetDC(hwnd_);
-    platform_.setPixelFormat(hdc_);
+    try
+    {
+        platform_.setPixelFormat(hdc_);
+    }
+    catch (...)
+    {
+        DestroyWindow(hwnd_);
+        throw;
+    }
 
     UINT const dpi = GetDpiForWindow(hwnd_);
     float const scale = static_cast<float>(dpi) / 96.0f;
