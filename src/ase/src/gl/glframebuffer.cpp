@@ -122,6 +122,15 @@ void GlFramebuffer::makeCurrent(Dispatched d, GlDispatchedContext&,
                         GL_COLOR_ATTACHMENT0 + index, GL_TEXTURE_2D,
                         texture.getGlObject(), 0);
             }
+            else
+            {
+                gl.glFramebufferTexture2D(
+                        GL_FRAMEBUFFER,
+                        GL_COLOR_ATTACHMENT0 + index,
+                        GL_TEXTURE_2D,
+                        0,
+                        0);
+            }
 
             ++index;
         }
