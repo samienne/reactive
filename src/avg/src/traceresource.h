@@ -113,7 +113,7 @@ private:
         return upstream_->deallocate(p, size, alignment);
     }
 
-    bool do_is_equal(memory_resource const& rhs) const override
+    bool do_is_equal(memory_resource const& rhs) const noexcept override
     {
         return this == &rhs;
     }

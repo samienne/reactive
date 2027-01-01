@@ -1,55 +1,26 @@
-#include <pmr/monotonic_buffer_resource.h>
-#include <pmr/polymorphic_allocator.h>
+#include <pmr/heap.h>
 #include <pmr/new_delete_resource.h>
+#include <pmr/polymorphic_allocator.h>
+#include <pmr/shared_ptr.h>
+#include <pmr/statistics_resource.h>
+#include <pmr/unique_ptr.h>
 #include <pmr/vector.h>
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
-#include <vector>
-#include <list>
-#include <iostream>
-#include <array>
+#include <cassert>
+#include <cstddef>
 #include <cstdint>
+#include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
 
 using namespace pmr;
 
 using vv = pmr::vector<int>;
 static_assert(std::is_nothrow_move_constructible_v<vv>, "");
 static_assert(std::is_nothrow_move_assignable_v<vv>, "");
-
-class PrintResource : public memory_resource
-{
-public:
-    explicit PrintResource(memory_resource* upstream) :
-        upstream_(upstream)
-    {
-    }
-
-private:
-    void* do_allocate(std::size_t size, std::size_t alignment) override
-    {
-        auto* p = upstream_->allocate(size, alignment);
-        std::cout << "allocated: " << size << "(" << alignment << ") "
-            << p << std::endl;
-
-        return p;
-    }
-
-    void do_deallocate(void* p, std::size_t size, std::size_t alignment) override
-    {
-        std::cout << "deallocate: " << size << "(" << alignment << ") "
-            << p << std::endl;
-        return upstream_->deallocate(p, size, alignment);
-    }
-
-    bool do_is_equal(memory_resource const& rhs) const override
-    {
-        return this == &rhs;
-    }
-
-    memory_resource* upstream_;
-};
 
 class TraceResource : public memory_resource
 {
@@ -113,7 +84,6 @@ private:
             }
         }
 
-        //assert(found);
         if (!found)
         {
             std::cout << "didn't find allocation " << p << std::endl;
@@ -122,7 +92,7 @@ private:
         return upstream_->deallocate(p, size, alignment);
     }
 
-    bool do_is_equal(memory_resource const& rhs) const override
+    bool do_is_equal(memory_resource const& rhs) const noexcept override
     {
         return this == &rhs;
     }
@@ -141,116 +111,201 @@ private:
     std::size_t totalAllocation_ = 0;
 };
 
-TEST(pmr, asdf)
+TEST(pmr, vectorOfStringsUsesResource)
 {
     auto tr = TraceResource(new_delete_resource());
     auto& r = tr;
 
-    std::vector<std::string, polymorphic_allocator<std::string>> v(&r);;
+    std::vector<std::string, polymorphic_allocator<std::string>> v(&r);
 
     for (int i = 0; i < 4096; ++i)
-        v.push_back("test");
-
-    for (auto const& s : v)
-        EXPECT_EQ("test", s);
-}
-
-TEST(pmr, monotonic_buffer_resource_without_buffer)
-{
-    auto tr = TraceResource(new_delete_resource());
-
-    auto mono = monotonic_buffer_resource(&tr);
-    auto& r = mono;
-
-    std::list<std::string, polymorphic_allocator<std::string>> v(&r);;
-
-    for (int i = 0; i < 4096; ++i)
-        v.push_back("test");
-
-    for (auto const& s : v)
-        EXPECT_EQ("test", s);
-}
-
-TEST(pmr, monotonic_buffer_resource_with_buffer)
-{
-    std::array<char, 512> buf;
-
-    auto tr = TraceResource(new_delete_resource());
-
-    auto mono = monotonic_buffer_resource(buf.data(), buf.size(), &tr);
-    auto& r = mono;
-
-    std::list<std::string, polymorphic_allocator<std::string>> v(&r);;
-
-    for (int i = 0; i < 4096; ++i)
-        v.push_back("test");
-
-    for (auto const& s : v)
-        EXPECT_EQ("test", s);
-
-    std::cout << "allocations: " <<  tr.getAllocationCount()
-        << " (" << tr.getTotalAllocation() << " bytes)"
-        << std::endl;
-}
-
-TEST(pmr, monotonic_buffer_resource_allocate_after_release)
-{
-    auto tr = TraceResource(new_delete_resource());
-
-    auto mono = monotonic_buffer_resource(&tr);
-
-    auto* p = static_cast<char*>(mono.allocate(64, 8));
-    std::fill(p, p + 64, 'a');
-
-    mono.release();
-
-    p = static_cast<char*>(mono.allocate(64, 8));
-    ASSERT_NE(nullptr, p);
-    EXPECT_EQ(0u, reinterpret_cast<std::uintptr_t>(p) % 8);
-    std::fill(p, p + 64, 'b');
-
-    for (int i = 0; i < 64; ++i)
-        EXPECT_EQ('b', p[i]);
-}
-
-TEST(pmr, monotonic_buffer_resource_release_is_idempotent)
-{
-    auto tr = TraceResource(new_delete_resource());
-
-    auto mono = monotonic_buffer_resource(&tr);
-
-    mono.release();
-    mono.release();
-
-    auto* p = mono.allocate(16, 8);
-    EXPECT_NE(nullptr, p);
-}
-
-TEST(pmr, monotonic_buffer_resource_without_allocating)
-{
-    auto tr = TraceResource(new_delete_resource());
-
     {
-        auto mono = monotonic_buffer_resource(&tr);
-        (void)mono;
+        v.push_back("test");
     }
 
+    for (auto const& s : v)
+    {
+        EXPECT_EQ("test", s);
+    }
+}
+
+TEST(pmr, copyConstructionKeepsSourceResource)
+{
+    auto tr = TraceResource(new_delete_resource());
+
+    vv a(&tr);
+    a.push_back(1);
+
+    vv b(a);
+
+    EXPECT_EQ(&tr, b.get_allocator().resource());
+    EXPECT_EQ(a, b);
+}
+
+TEST(pmr, copyAssignmentPropagatesResource)
+{
+    auto tr1 = TraceResource(new_delete_resource());
+    auto tr2 = TraceResource(new_delete_resource());
+
+    vv a(&tr1);
+    a.push_back(1);
+
+    vv b(&tr2);
+    b.push_back(2);
+
+    b = a;
+
+    EXPECT_EQ(&tr1, b.get_allocator().resource());
+    EXPECT_EQ(a, b);
+}
+
+TEST(pmr, moveAssignmentAcrossResourcesStealsBuffer)
+{
+    auto tr1 = TraceResource(new_delete_resource());
+    auto tr2 = TraceResource(new_delete_resource());
+
+    vv a(&tr1);
+    a.push_back(1);
+    int const* data = a.data();
+
+    vv b(&tr2);
+    b.push_back(2);
+
+    b = std::move(a);
+
+    EXPECT_EQ(&tr1, b.get_allocator().resource());
+    EXPECT_EQ(data, b.data());
+}
+
+TEST(pmr, swapAcrossResourcesSwapsResources)
+{
+    auto tr1 = TraceResource(new_delete_resource());
+    auto tr2 = TraceResource(new_delete_resource());
+
+    vv a(&tr1);
+    a.push_back(1);
+    int const* dataA = a.data();
+
+    vv b(&tr2);
+    b.push_back(2);
+    int const* dataB = b.data();
+
+    std::swap(a, b);
+
+    EXPECT_EQ(&tr2, a.get_allocator().resource());
+    EXPECT_EQ(&tr1, b.get_allocator().resource());
+    EXPECT_EQ(dataB, a.data());
+    EXPECT_EQ(dataA, b.data());
+}
+
+TEST(pmr, heapCopyKeepsSourceResource)
+{
+    auto tr = TraceResource(new_delete_resource());
+
+    auto a = make_heap<std::string>(&tr, "test");
+    auto b = a;
+
+    EXPECT_EQ(&tr, b.resource());
+    EXPECT_EQ("test", *b);
+    EXPECT_EQ(2u, tr.getAllocationCount());
+}
+
+TEST(pmr, makeUniqueAllocatesFromResource)
+{
+    auto tr = TraceResource(new_delete_resource());
+
+    auto p = pmr::make_unique<std::string>(&tr, "test");
+
+    EXPECT_EQ(&tr, p.get_deleter().resource());
+    EXPECT_EQ("test", *p);
     EXPECT_EQ(1u, tr.getAllocationCount());
 }
 
-TEST(pmr, monotonic_buffer_resource_alignment)
+TEST(pmr, makeSharedAllocatesFromResource)
 {
-    auto mono = monotonic_buffer_resource(new_delete_resource());
+    auto tr = TraceResource(new_delete_resource());
 
-    for (int i = 0; i < 256; ++i)
-    {
-        auto* p = mono.allocate(6, 8);
-        EXPECT_EQ(0u, reinterpret_cast<std::uintptr_t>(p) % 8);
-        mono.deallocate(p, 14, 16);
+    auto p = pmr::make_shared<std::string>(&tr, "test");
 
-        p = mono.allocate(14, 16);
-        EXPECT_EQ(0u, reinterpret_cast<std::uintptr_t>(p) % 16);
-        mono.deallocate(p, 14, 16);
-    }
+    EXPECT_EQ("test", *p);
+    EXPECT_EQ(1u, tr.getAllocationCount());
 }
 
+TEST(pmr, statisticsResourceCountsAllocations)
+{
+    std::size_t const smallSize = 16u;
+    std::size_t const largeSize = 64u;
+    std::size_t const alignment = alignof(std::max_align_t);
+
+    statistics_resource stats(new_delete_resource());
+
+    void* small = stats.allocate(smallSize, alignment);
+    void* large = stats.allocate(largeSize, alignment);
+
+    EXPECT_EQ(smallSize + largeSize, stats.bytes_allocated());
+    EXPECT_EQ(2u, stats.allocation_count());
+
+    stats.deallocate(large, largeSize, alignment);
+    void* again = stats.allocate(smallSize, alignment);
+
+    EXPECT_EQ(smallSize + smallSize, stats.bytes_allocated());
+    EXPECT_EQ(2u, stats.allocation_count());
+    EXPECT_EQ(
+            smallSize + largeSize,
+            stats.maximum_concurrent_bytes_allocated());
+    EXPECT_EQ(
+            smallSize + largeSize + smallSize,
+            stats.total_bytes_allocated());
+    EXPECT_EQ(3u, stats.total_allocation_count());
+
+    stats.deallocate(again, smallSize, alignment);
+    stats.deallocate(small, smallSize, alignment);
+
+    EXPECT_EQ(0u, stats.bytes_allocated());
+    EXPECT_EQ(0u, stats.allocation_count());
+    EXPECT_EQ(3u, stats.total_allocation_count());
+}
+
+TEST(pmr, statisticsResourceForwardsToUpstream)
+{
+    std::size_t const size = 24u;
+    std::size_t const alignment = 2u * alignof(std::max_align_t);
+
+    auto tr = TraceResource(new_delete_resource());
+    statistics_resource stats(&tr);
+
+    void* p = stats.allocate(size, alignment);
+
+    EXPECT_EQ(0u, reinterpret_cast<std::uintptr_t>(p) % alignment);
+    EXPECT_EQ(1u, tr.getAllocationCount());
+    EXPECT_EQ(size, tr.getTotalAllocation());
+
+    stats.deallocate(p, size, alignment);
+
+    EXPECT_TRUE(stats.is_equal(stats));
+    EXPECT_FALSE(stats.is_equal(tr));
+}
+
+TEST(pmr, statisticsResourceBacksVector)
+{
+    std::size_t const count = 100u;
+
+    statistics_resource stats(new_delete_resource());
+
+    {
+        vv v(&stats);
+        std::size_t const emptyCount = stats.allocation_count();
+        std::size_t const emptyBytes = stats.bytes_allocated();
+
+        v.reserve(count);
+
+        EXPECT_EQ(&stats, v.get_allocator().resource());
+        EXPECT_EQ(emptyCount + 1u, stats.allocation_count());
+        EXPECT_EQ(
+                emptyBytes + count * sizeof(int),
+                stats.bytes_allocated());
+    }
+
+    EXPECT_EQ(0u, stats.bytes_allocated());
+    EXPECT_EQ(0u, stats.allocation_count());
+}

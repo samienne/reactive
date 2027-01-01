@@ -3,7 +3,7 @@ if get_option('tracy_enable')
   btl_args = ['-DTRACY_ENABLE']
 endif
 
-btl_srcs = ['src/runloop.cpp']
+btl_srcs = ['src/runloop.cpp', 'src/statistics_resource.cpp']
 if host_machine.system() == 'windows'
   btl_srcs += 'src/win32/runloopimpl.cpp'
 else

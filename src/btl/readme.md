@@ -2,8 +2,9 @@
 
 `btl` is the project's foundation of small, header-only C++17 utilities used by
 every other library: `optional`, tuple manipulation (map/reduce/reverse/head/
-tail/…), `cloneOnCopy`, a `future`/`async` toolkit, `typelist`, `reduce`, and
-shared-ownership helpers.
+tail/…), `cloneOnCopy`, a `future`/`async` toolkit, `typelist`, `reduce`,
+shared-ownership helpers, and a `pmr` allocator and containers over the
+standard memory resources.
 
 A future fails with `BrokenPromise` when every copy of its promise is destroyed
 without fulfilling it.

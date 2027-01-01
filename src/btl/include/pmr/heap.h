@@ -3,6 +3,8 @@
 #include "unique_ptr.h"
 #include "memory_resource.h"
 
+#include <cassert>
+
 namespace pmr
 {
 

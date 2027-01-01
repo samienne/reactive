@@ -43,6 +43,11 @@ conventions are in the top-level `docs/`.
   throws there terminates. `Future<>::get()` does not rethrow (it never reads
   the result); use `getRefTuple()` or `onFailure` to observe a failure of a
   valueless future.
+- **`pmr/` keeps btl's own `polymorphic_allocator`** over the standard memory
+  resources, which the `pmr/*_resource.h` headers only re-export. It
+  propagates on container copy, move and swap and has no default constructor,
+  so every container names its resource and a copy or move carries it along.
+  Switching a container to `std::pmr` silently loses both.
 - Most of `btl` is header-only template code, which is why the include-dir
   firewall matters here (see `docs/conventions.md`).
 - **On Windows, posts and timers can run under the message-source callback.**
