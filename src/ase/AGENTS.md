@@ -6,7 +6,7 @@
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count
 and draw order notes against `882e35a7` (2026-12-27); the WGL pixel format
-note against `3e17b9d3` (2026-12-26).*
+note against `bd81421e` (2027-01-01).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
