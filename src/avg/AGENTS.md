@@ -6,7 +6,9 @@ the shapes-and-drawings and render tree sections against `9d5d788e`
 (2026-11-12); the effects section, and the effect notes in those two
 sections, against `39a9ff73` (2026-11-12); the renderer's scope pre-pass and
 effect emission notes against `1d28b1a2` (2026-11-12); the pipeline cache and
-the painter's target formats against `1d28b1a2` (2026-11-12).*
+the painter's target formats against `ddd8c6ba` (2026-11-12); the
+shader-source seam and the clip-space adjustment in the painter against
+`ddd8c6ba` (2026-11-12).*
 
 Internals, entry points, and traps for the vector-graphics layer. Concepts and
 usage are in `readme.md`; project-wide conventions are in the top-level `docs/`.
