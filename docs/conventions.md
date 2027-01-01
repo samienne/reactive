@@ -1,6 +1,7 @@
 # Conventions & gotchas
 
-*Last verified against `9ba8b44c` (2026-11-12).*
+*Last verified against `1d28b1a2` (2026-11-12); the `Drawing::over` section
+against `1d28b1a2` (2026-11-12).*
 
 Idioms and traps that are not obvious from reading a single file. Know these
 before editing the corresponding area.

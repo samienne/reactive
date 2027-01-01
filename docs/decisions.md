@@ -6,9 +6,9 @@ entries against `3ba9415` (2026-09-28); the pixel readback entry against
 (2026-11-22); the remote window adapter in the frame loop entry against
 `b35b75f0` (2026-11-29); the draw order entry against `882e35a7` (2026-12-27);
 the text entries against `f1784a9a` (2026-12-03); the shader interface entry
-against `57bdee54` (2026-11-12); the seven Vulkan readiness entries against
-`15d5fb63` (2026-11-12), of which only the pipeline formats are implemented
-(`79e0a275`, 2026-11-12); the five backdrop-effect entries against `77ffaccf`
+against `43658e69` (2026-11-12); the seven Vulkan readiness entries against
+`1d28b1a2` (2026-11-12), of which only the pipeline formats are implemented
+(`1d28b1a2`, 2026-11-12); the five backdrop-effect entries against `1d28b1a2`
 (2026-11-12); the standard memory resources entry against `40e6d4f0`
 (2027-01-01).*
 

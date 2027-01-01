@@ -1,7 +1,7 @@
 # bqui — agent notes
 
-*Last verified against `9ba8b44c` (2026-11-12), for the surface modifiers and
-stacking.*
+*Last verified against `1d28b1a2` (2026-11-12), for the surface modifiers and
+stacking; the remote mode paragraph against `b35b75f0` (2026-11-29).*
 
 Internals, entry points, and traps for the UI toolkit. Concepts and usage are in
 `readme.md`; project-wide conventions are in the top-level `docs/`. This file is
