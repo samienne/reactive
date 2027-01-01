@@ -5,7 +5,8 @@
 (2026-11-22); the GL state cache note against `51acd0f9` (2026-12-03); the
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count
-and draw order notes against `882e35a7` (2026-12-27).*
+and draw order notes against `882e35a7` (2026-12-27); the WGL pixel format
+note against `3e17b9d3` (2026-12-26).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -54,6 +55,19 @@ are in the top-level `docs/`.
   returns the native backend where one exists (GLX/WGL) and the dummy otherwise;
   a dependent that must avoid opening a real window (e.g. `apptest` in
   `src/bqui/meson.build`) keys off the target OS.
+- **WGL pixel format.** `WglPlatform` picks one pixel format at construction
+  and `setPixelFormat(dc)` applies it to the dummy DC and every window: the
+  shared contexts are created against the dummy DC, so the two must agree. It
+  bootstraps a legacy context on a throwaway window (a window takes a pixel
+  format only once) to load `wglChoosePixelFormatARB` and
+  `wglCreateContextAttribsARB`, then asks for a double-buffered RGBA8 format
+  with 24/8 depth/stencil and `WGL_FRAMEBUFFER_SRGB_CAPABLE_ARB` (GLX asks for
+  `GLX_FRAMEBUFFER_SRGB_CAPABLE_EXT`); when the entry point is missing or no
+  such format exists it keeps the `ChoosePixelFormat` result and says so on
+  `DBG`. `GlRenderState` enables `GL_FRAMEBUFFER_SRGB` unconditionally, and
+  the enable only converts on an sRGB-capable surface, which is why the pixel
+  format matters. Nothing checks the chosen format at run time: verifying it
+  takes a manual run on a machine with a GL driver.
 - **The platform does not own its run loop.** The `btl::RunLoop` is created by
   the caller (bqui's `App`, a test) and injected at construction; `PlatformBase`
   holds it by reference and `runLoop()` returns it. The loop must outlive the
