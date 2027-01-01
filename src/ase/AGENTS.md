@@ -300,9 +300,9 @@ are in the top-level `docs/`.
   format (avg's glyph coverage); the GL context sets `GL_UNPACK_ALIGNMENT` to 1
   once at setup so its odd-width rows upload tightly packed.
   `CommandBuffer::pushSubUpload` replaces a rectangle of an existing texture
-  (`glTexSubImage2D`). The GL queue (`src/gl/glrenderstate.cpp`) sorts only
-  the runs of draw commands between non-draw commands, so an upload, whole or
-  sub-image, keeps its place relative to the draws around it.
+  (`glTexSubImage2D`). An upload, whole or sub-image, is a non-draw command,
+  so it ends a run of draws (see "Command buffer and draw order") and keeps
+  its place relative to the draws around it.
 - **Formats.** `format.h` has four colour formats and five depth formats.
   Colour formats make textures and are all colour-renderable under a core
   profile (`src/gl/glformat.h` maps them to sized internal formats):
@@ -326,22 +326,43 @@ are in the top-level `docs/`.
 
 A `CommandBuffer` (`commandbuffer.h`) is a vector of `RenderCommand`
 (`rendercommand.h`), a variant of `DrawCommand`, `ClearCommand`,
-`FenceCommand`, `BufferUploadCommand`, `TextureUploadCommand`,
-`ReadbackCommand` and `TextureSubUploadCommand`. A queue takes the buffer
-whole on `submit`; the dummy queue draws nothing, signals fences on submit
-and, with `recordSubmissions(true)`, keeps the buffers for a test to read
-back (avg's `test/renderingtest.cpp`).
+`FenceCommand`, `BarrierCommand`, `BufferUploadCommand`,
+`TextureUploadCommand`, `ReadbackCommand` and `TextureSubUploadCommand`. A
+queue takes the buffer whole on `submit`; the dummy queue draws nothing,
+signals fences on submit and, with `recordSubmissions(true)`, keeps the
+buffers for a test to read back (`test/commandbuffertest.cpp`, avg's
+`test/renderingtest.cpp`).
 
 - **Runs and the fence rule.** The GL queue reorders draws for state
   batching, but only within a *run*: the maximal sequence of consecutive
-  `DrawCommand`s. Every non-draw command ends the run before it, so a clear,
-  fence or upload keeps its place relative to the draws on either side.
+  depth-tested `DrawCommand`s. Every other command ends the run before it,
+  so a clear, fence or upload keeps its place relative to the draws on
+  either side. So does a draw whose pipeline has `depthTest = false`: depth
+  cannot settle it against its neighbours, so it stays in submission order.
+  `pushBarrier()` adds the command whose only effect is that split: the GL
+  loop skips it without a GL call, since a framebuffer write is already
+  visible to the draws submitted after it. A draw that samples a texture an
+  earlier draw in the same frame rendered needs a barrier between them, or
+  the sort may swap them. The splitting is `sortDrawRuns` in
+  `commandbuffer.h`, a template that hands each run to a sorter: the GL
+  state passes `sortDraws` with `drawKey` (`src/gl/glrenderstate.cpp`), the
+  test a z sort.
 - **The sort key.** `drawKey` treats a draw as opaque for `sortDraws` only
   when its pipeline is unblended, depth-tested *and* depth-writing (depth
-  settles those among themselves); every other draw, such as a full-screen
-  effect pass with depth off, is sorted back to front by z like a blended
-  one (the painter assigns a lower z to a later-painted element, so this is
-  paint order).
+  settles those among themselves); every other draw in a run, such as a
+  blended or non-depth-writing one, is sorted back to front by z like a
+  blended one (the painter assigns a lower z to a later-painted element, so
+  this is paint order).
+- **Scissor.** `DrawCommand` and `ClearCommand` carry an
+  `std::optional<ScissorRect>` (`scissorrect.h`: `x, y, width, height` in
+  framebuffer pixels, origin bottom-left as `gl_FragCoord` has it);
+  `push` and `pushClear` take it as a trailing argument, unset by default.
+  `GlRenderState::setScissor` enables `GL_SCISSOR_TEST` and calls
+  `glScissor` when a command carries a rectangle, disables the test when
+  one does not, and tracks the current value so a run of equally scissored
+  commands costs nothing. `glClear` honours the scissor, which is how a
+  clear is limited to a region. The viewport is separate: the framebuffer
+  sets it to its full size on bind, and the scissor never changes it.
 - **Pipeline state.** `makePipeline(program, spec, PipelineDesc)`
   (`pipelinedesc.h`) is the one creation path; `makePipelineWithBlend` is a
   wrapper that sets `blend`. `PipelineDesc` holds an optional `BlendFunc`,
@@ -358,7 +379,8 @@ back (avg's `test/renderingtest.cpp`).
   on. A clear with the depth bit forces the mask back on first, since
   `glClear` obeys it, and the next draw restores its pipeline's mask.
 - **What CI does not run.** All of the above compiles on every leg and the
-  dummy tests cover the pipeline flags, but no GL context runs in CI: the depth switches in
+  dummy tests cover the command shapes, the run splitting and the pipeline
+  flags, but no GL context runs in CI: the scissor and depth switches in
   `glrenderstate.cpp` have only been compiled. A change there needs a
   manual run of an app or `bquiheadlesstest` on a machine with a driver.
 

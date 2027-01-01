@@ -4,8 +4,10 @@
 #include "readback.h"
 #include "asevisibility.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <variant>
 #include <vector>
 
 namespace ase
@@ -17,7 +19,8 @@ namespace ase
         using ConstIterator = std::vector<RenderCommand>::const_iterator;
 
         /**
-         * @brief Draw `instanceCount` instances of a mesh.
+         * @brief Draw `instanceCount` instances of a mesh, limited to
+         * `scissor` when one is given.
          *
          * An `instanceCount` of 0 draws nothing. There are no per-instance
          * vertex attributes: instances differ only through the
@@ -31,8 +34,13 @@ namespace ase
                 std::optional<IndexBuffer> indexBuffer,
                 std::vector<Texture> textures,
                 float z,
-                uint32_t instanceCount = 1);
+                uint32_t instanceCount = 1,
+                std::optional<ScissorRect> scissor = std::nullopt);
 
+        /**
+         * @brief Clear the chosen buffers of `target`, limited to `scissor`
+         * when one is given.
+         */
         void pushClear(Framebuffer target,
                 float r = 0.0f,
                 float g = 0.0f,
@@ -40,7 +48,8 @@ namespace ase
                 float a = 1.0f,
                 bool color = true,
                 bool depth = true,
-                bool stencil = false
+                bool stencil = false,
+                std::optional<ScissorRect> scissor = std::nullopt
                 );
 
         /**
@@ -48,6 +57,14 @@ namespace ase
          * complete.
          */
         Fence pushFence();
+
+        /**
+         * @brief Keep the draws pushed so far ahead of those pushed next.
+         *
+         * Draws are otherwise free to be reordered up to the next
+         * non-draw command.
+         */
+        void pushBarrier();
 
         void pushUpload(
                 std::variant<VertexBuffer, IndexBuffer, UniformBuffer> target,
@@ -95,6 +112,32 @@ namespace ase
     private:
         std::vector<RenderCommand> commands_;
     };
+
+    /**
+     * @brief Calls `sortRun(begin, end)` on each run of consecutive
+     * depth-tested draws.
+     *
+     * Every other command in [first, last) keeps its place and ends the run
+     * before it: a draw whose pipeline does not test depth as well as a
+     * clear, an upload, a fence or a barrier.
+     */
+    template <class Iterator, class SortRun>
+    void sortDrawRuns(Iterator first, Iterator last, SortRun sortRun)
+    {
+        auto isSortable = [](RenderCommand const& command)
+        {
+            auto const* draw = std::get_if<DrawCommand>(&command);
+            return draw && draw->getPipeline().isDepthTestEnabled();
+        };
+
+        while (first != last)
+        {
+            first = std::find_if(first, last, isSortable);
+            auto runEnd = std::find_if_not(first, last, isSortable);
+            sortRun(first, runEnd);
+            first = runEnd;
+        }
+    }
 } // namespace ase
 
 

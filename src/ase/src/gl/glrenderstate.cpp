@@ -42,8 +42,8 @@ namespace ase
 namespace
 {
     // Depth settles these among themselves, so they keep their submission
-    // order; everything else is drawn back to front by z, as blended draws
-    // are.
+    // order; every other draw in a run is drawn back to front by z, as
+    // blended draws are.
     bool drawsInAnyOrder(GlPipeline const& pipeline)
     {
         return !pipeline.isBlendEnabled()
@@ -160,24 +160,13 @@ void GlRenderState::submit(CommandBuffer&& commands)
     dispatcher_.dispatch([this, commands=std::move(commands)]
             (Dispatched d, GlFunctions const& gl) mutable
     {
-        auto b = commands.begin();
-        auto e = b;
-
         {
             ZoneScopedN("Sort commands");
-            while (e != commands.end())
-            {
-                while (b != commands.end() && !std::holds_alternative<DrawCommand>(*b))
-                    ++b;
-
-                e = b;
-
-                while (e != commands.end() && std::holds_alternative<DrawCommand>(*e))
-                    ++e;
-
-                sortDraws(b, e, drawKey);
-                b = e;
-            }
+            sortDrawRuns(commands.begin(), commands.end(),
+                    [](auto begin, auto end)
+                    {
+                        sortDraws(begin, end, drawKey);
+                    });
         }
 
         dispatchedRenderQueue(d, gl, std::move(commands));
@@ -208,6 +197,26 @@ void GlRenderState::setViewport(Dispatched, Vector2i size)
 void GlRenderState::invalidateTextures(Dispatched)
 {
     activeTextures_.clear();
+}
+
+void GlRenderState::setScissor(Dispatched,
+        std::optional<ScissorRect> const& scissor)
+{
+    if (scissor_ == scissor)
+        return;
+
+    if (scissor.has_value() != scissor_.has_value())
+    {
+        if (scissor)
+            glEnable(GL_SCISSOR_TEST);
+        else
+            glDisable(GL_SCISSOR_TEST);
+    }
+
+    if (scissor)
+        glScissor(scissor->x, scissor->y, scissor->width, scissor->height);
+
+    scissor_ = scissor;
 }
 
 void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
@@ -248,6 +257,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
                 framebuffer.makeCurrent(d, dispatcher_, *this, gl);
             }
 
+            setScissor(d, clearCommand.scissor);
             glClearColor(clearCommand.r, clearCommand.g, clearCommand.b,
                     clearCommand.a);
 
@@ -267,6 +277,10 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
 
             fences_.push_back(std::move(fence));
 
+            continue;
+        }
+        else if (std::holds_alternative<BarrierCommand>(renderCommand))
+        {
             continue;
         }
         else if (std::holds_alternative<BufferUploadCommand>(renderCommand))
@@ -418,6 +432,8 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
             boundFramebuffer_ = &framebuffer;
             framebuffer.makeCurrent(d, dispatcher_, *this, gl);
         }
+
+        setScissor(d, command.getScissor());
 
         vbo = vertexBuffer.getBuffer().getBuffer();
         vboId = vertexBuffer.getBuffer().getGlObjectId();

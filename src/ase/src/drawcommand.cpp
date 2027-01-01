@@ -11,7 +11,8 @@ DrawCommandDeferred::DrawCommandDeferred(
         std::optional<IndexBuffer> indexBuffer,
         UniformSet uniforms,
         float z,
-        uint32_t instanceCount) :
+        uint32_t instanceCount,
+        std::optional<ScissorRect> scissor) :
     framebuffer_(std::move(framebuffer)),
     textures_(std::move(textures)),
     pipeline_(std::move(pipeline)),
@@ -19,7 +20,8 @@ DrawCommandDeferred::DrawCommandDeferred(
     indexBuffer_(std::move(indexBuffer)),
     uniforms_(std::move(uniforms)),
     z_(z),
-    instanceCount_(instanceCount)
+    instanceCount_(instanceCount),
+    scissor_(scissor)
 {
 }
 
@@ -31,7 +33,8 @@ DrawCommand::DrawCommand(
         std::optional<IndexBuffer> indexBuffer,
         std::vector<Texture> textures,
         float z,
-        uint32_t instanceCount)
+        uint32_t instanceCount,
+        std::optional<ScissorRect> scissor)
     : deferred_(
             std::move(framebuffer),
             std::move(textures),
@@ -40,7 +43,8 @@ DrawCommand::DrawCommand(
             std::move(indexBuffer),
             std::move(uniforms),
             z,
-            instanceCount)
+            instanceCount,
+            scissor)
 {
 }
 

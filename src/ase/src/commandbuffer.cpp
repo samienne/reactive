@@ -18,7 +18,8 @@ void CommandBuffer::push(
         std::optional<IndexBuffer> indexBuffer,
         std::vector<Texture> textures,
         float z,
-        uint32_t instanceCount)
+        uint32_t instanceCount,
+        std::optional<ScissorRect> scissor)
 {
     commands_.push_back(DrawCommand(
                 std::move(framebuffer),
@@ -28,7 +29,8 @@ void CommandBuffer::push(
                 std::move(indexBuffer),
                 std::move(textures),
                 z,
-                instanceCount
+                instanceCount,
+                scissor
                 ));
 }
 
@@ -39,12 +41,13 @@ void CommandBuffer::pushClear(Framebuffer target,
         float a,
         bool color,
         bool depth,
-        bool stencil
+        bool stencil,
+        std::optional<ScissorRect> scissor
         )
 {
     commands_.push_back(ClearCommand{
             std::move(target),
-            r, g, b, a, color, depth, stencil
+            r, g, b, a, color, depth, stencil, scissor
             });
 }
 
@@ -55,6 +58,11 @@ Fence CommandBuffer::pushFence()
     commands_.push_back(FenceCommand{ fence });
 
     return fence;
+}
+
+void CommandBuffer::pushBarrier()
+{
+    commands_.push_back(BarrierCommand{});
 }
 
 void CommandBuffer::pushUpload(

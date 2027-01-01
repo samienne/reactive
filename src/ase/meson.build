@@ -122,6 +122,7 @@ libasesrc = [
   'src/framebufferimpl.cpp',
   'src/pipeline.cpp',
   'src/pipelinedesc.cpp',
+  'src/scissorrect.cpp',
   'src/pointerbuttonevent.cpp',
   'src/keyevent.cpp',
   'src/textevent.cpp',

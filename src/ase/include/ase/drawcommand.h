@@ -9,6 +9,7 @@
 #include "vertexspec.h"
 #include "framebuffer.h"
 #include "uniformset.h"
+#include "scissorrect.h"
 #include "asevisibility.h"
 
 #include <vector>
@@ -28,7 +29,8 @@ namespace ase
                 std::optional<IndexBuffer> indexBuffer,
                 UniformSet uniforms,
                 float z,
-                uint32_t instanceCount);
+                uint32_t instanceCount,
+                std::optional<ScissorRect> scissor);
 
         DrawCommandDeferred(DrawCommandDeferred const&) = default;
         DrawCommandDeferred(DrawCommandDeferred&&) noexcept = default;
@@ -53,6 +55,7 @@ namespace ase
         float z_;
 
         uint32_t instanceCount_;
+        std::optional<ScissorRect> scissor_;
     };
 
     class ASE_EXPORT DrawCommand
@@ -66,7 +69,8 @@ namespace ase
                 std::optional<IndexBuffer> indexBuffer,
                 std::vector<Texture> textures,
                 float z,
-                uint32_t instanceCount = 1);
+                uint32_t instanceCount = 1,
+                std::optional<ScissorRect> scissor = std::nullopt);
 
         DrawCommand(DrawCommand const&) = default;
         DrawCommand(DrawCommand&&) = default;
@@ -113,6 +117,11 @@ namespace ase
         inline uint32_t getInstanceCount() const
         {
             return d()->instanceCount_;
+        }
+
+        inline std::optional<ScissorRect> const& getScissor() const
+        {
+            return d()->scissor_;
         }
 
     private:

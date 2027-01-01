@@ -3,6 +3,7 @@
 #include "cullmode.h"
 #include "fence.h"
 #include "vector.h"
+#include "scissorrect.h"
 
 #include "asevisibility.h"
 
@@ -38,6 +39,7 @@ namespace ase
         void clear(Dispatched, GLbitfield mask);
         void setViewport(Dispatched, Vector2i size);
         void invalidateTextures(Dispatched);
+        void setScissor(Dispatched, std::optional<ScissorRect> const& scissor);
 
     private:
         // These functions need to be called in dispatched context.
@@ -64,6 +66,7 @@ namespace ase
 
         // Current state
         Vector2i viewportSize_ = Vector2i(0, 0);
+        std::optional<ScissorRect> scissor_;
         GlBaseFramebuffer const* boundFramebuffer_ = nullptr;
         GLuint vertexArrayObject_ = 0;
         std::optional<btl::UniqueId> boundProgram_;

@@ -3,10 +3,12 @@
 #include "window.h"
 #include "drawcommand.h"
 #include "readback.h"
+#include "scissorrect.h"
 
 #include <btl/future/promise.h>
 #include "fence.h"
 
+#include <optional>
 #include <variant>
 
 namespace ase
@@ -21,11 +23,23 @@ namespace ase
         bool color = true;
         bool depth = true;
         bool stencil = true;
+        std::optional<ScissorRect> scissor;
     };
 
     struct FenceCommand
     {
         Fence fence;
+    };
+
+    /**
+     * @brief Ends the run of draws before it; otherwise does nothing.
+     *
+     * Draws between two non-draw commands may be reordered against each
+     * other. A barrier separates draws that must stay in order, such as
+     * a draw into a texture and a later draw that samples it.
+     */
+    struct BarrierCommand
+    {
     };
 
     struct BufferUploadCommand
@@ -61,6 +75,7 @@ namespace ase
         DrawCommand,
         ClearCommand,
         FenceCommand,
+        BarrierCommand,
         BufferUploadCommand,
         TextureUploadCommand,
         ReadbackCommand,
