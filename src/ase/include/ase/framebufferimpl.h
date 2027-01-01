@@ -22,7 +22,7 @@ namespace ase
          * @brief This framebuffer as a description of its attachments.
          *
          * Null unless the framebuffer is described by attachments; window
-         * framebuffers and the GL backends' framebuffers are not.
+         * framebuffers are not.
          */
         virtual AttachmentFramebuffer const* asAttachments() const noexcept;
 

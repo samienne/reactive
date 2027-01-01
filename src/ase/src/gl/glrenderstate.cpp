@@ -11,6 +11,9 @@
 #include "gltype.h"
 #include "glblendmode.h"
 #include "glpipeline.h"
+#include "glrenderbuffer.h"
+#include "glbaseframebuffer.h"
+#include "glformat.h"
 #include "gldispatchedcontext.h"
 #include "glrendercontext.h"
 #include "drawsort.h"
@@ -19,6 +22,8 @@
 #include "rendercommand.h"
 #include "commandbuffer.h"
 #include "framebufferimpl.h"
+#include "texture.h"
+#include "renderbuffer.h"
 
 #include "debug.h"
 
@@ -130,6 +135,11 @@ GlRenderState::~GlRenderState()
 
     dispatcher_.dispatch([this, &dropped](Dispatched d, GlFunctions const& gl)
     {
+        framebufferObjects_.clear([&](GlFramebufferObject const& object)
+            {
+                deleteFramebufferObject(d, gl, object);
+            });
+
         if (vertexArrayObject_)
         {
             gl.glDeleteVertexArrays(1, &vertexArrayObject_);
@@ -161,15 +171,21 @@ void GlRenderState::submit(CommandBuffer&& commands)
             (Dispatched d, GlFunctions const& gl) mutable
     {
         {
-            ZoneScopedN("Sort commands");
-            sortDrawRuns(commands.begin(), commands.end(),
-                    [](auto begin, auto end)
-                    {
-                        sortDraws(begin, end, drawKey);
-                    });
+            CommandBuffer executed = std::move(commands);
+
+            {
+                ZoneScopedN("Sort commands");
+                sortDrawRuns(executed.begin(), executed.end(),
+                        [](auto begin, auto end)
+                        {
+                            sortDraws(begin, end, drawKey);
+                        });
+            }
+
+            dispatchedRenderQueue(d, gl, std::move(executed));
         }
 
-        dispatchedRenderQueue(d, gl, std::move(commands));
+        sweepFramebufferObjects(d, gl);
     });
 }
 
@@ -240,9 +256,10 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         gl.glBindVertexArray(vertexArrayObject_);
     }
 
+    // A framebuffer freed since the last submit may reuse a bound one's
+    // address.
     boundFramebuffer_ = nullptr;
     boundUniformSet_ = nullptr;
-    // Framebuffers are deleted outside this state, which rebinds 0 unseen.
     boundFramebufferObject_ = std::nullopt;
     for (auto i = commands.begin(); i != commands.end(); ++i)
     {
@@ -254,20 +271,13 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
 
             ClearCommand const& clearCommand = std::get<ClearCommand>(renderCommand);
 
-            GlBaseFramebuffer const& framebuffer = clearCommand.target.getImpl<
-                GlBaseFramebuffer>();
-
             GLbitfield mask =
                 (clearCommand.color ? GL_COLOR_BUFFER_BIT : 0)
                 | (clearCommand.depth ? GL_DEPTH_BUFFER_BIT : 0)
                 | (clearCommand.stencil ? GL_STENCIL_BUFFER_BIT : 0)
                 ;
 
-            if (boundFramebuffer_ != &framebuffer)
-            {
-                boundFramebuffer_ = &framebuffer;
-                framebuffer.makeCurrent(d, dispatcher_, *this, gl);
-            }
+            bindTarget(d, gl, clearCommand.target.getImpl<FramebufferImpl>());
 
             setScissor(d, clearCommand.scissor);
             glClearColor(clearCommand.r, clearCommand.g, clearCommand.b,
@@ -343,23 +353,28 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         {
             ZoneScopedN("Readback command");
 
-            GlBaseFramebuffer const& framebuffer = readback->source.getImpl<
-                GlBaseFramebuffer>();
+            FramebufferImpl const& framebuffer = readback->source.getImpl<
+                FramebufferImpl>();
+            AttachmentFramebuffer const* attachments =
+                framebuffer.asAttachments();
+            GlBaseFramebuffer const* window = attachments
+                ? nullptr
+                : &static_cast<GlBaseFramebuffer const&>(framebuffer);
 
-            if (!framebuffer.canReadback())
+            if (window && !window->canReadback())
             {
                 readback->promise.setFailure(std::make_exception_ptr(
                             ReadbackFailure(ReadbackError::Unsupported)));
                 continue;
             }
 
-            if (boundFramebuffer_ != &framebuffer)
-            {
-                boundFramebuffer_ = &framebuffer;
-                framebuffer.makeCurrent(d, dispatcher_, *this, gl);
-            }
+            bindTarget(d, gl, framebuffer);
 
-            if (auto image = readPixels(framebuffer.getSize(d)))
+            Vector2i const size = window
+                ? window->getSize(d)
+                : attachments->snapshot().attachments.size;
+
+            if (auto image = readPixels(size))
             {
                 readback->promise.set(std::move(*image));
             }
@@ -427,8 +442,6 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
         auto& textures = command.getTextures();
         GlVertexBuffer const& vertexBuffer = command.getVertexBuffer()
             .getImpl<GlVertexBuffer>();
-        GlBaseFramebuffer const& framebuffer = command.getFramebuffer().getImpl<
-            GlBaseFramebuffer>();
         GlUniformSet const& uniformSet = command.getUniforms()
             .getImpl<GlUniformSet>();
 
@@ -441,11 +454,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
 
         assert(command.getPipeline().matchesTarget(command.getFramebuffer()));
 
-        if (boundFramebuffer_ != &framebuffer)
-        {
-            boundFramebuffer_ = &framebuffer;
-            framebuffer.makeCurrent(d, dispatcher_, *this, gl);
-        }
+        bindTarget(d, gl, command.getFramebuffer().getImpl<FramebufferImpl>());
 
         setScissor(d, command.getScissor());
 
@@ -692,6 +701,108 @@ void GlRenderState::checkFences(Dispatched d, GlFunctions const& gl)
     {
         dispatcher_.unsetIdleFunc(d);
     }
+}
+
+void GlRenderState::bindTarget(Dispatched d, GlFunctions const& gl,
+        FramebufferImpl const& framebuffer)
+{
+    AttachmentFramebuffer const* attachments = framebuffer.asAttachments();
+    if (!attachments)
+    {
+        if (boundFramebuffer_ != &framebuffer)
+        {
+            boundFramebuffer_ = &framebuffer;
+            static_cast<GlBaseFramebuffer const&>(framebuffer).makeCurrent(d,
+                    dispatcher_, *this, gl);
+        }
+        return;
+    }
+
+    uint64_t const generation = attachments->getGeneration();
+    if (boundFramebuffer_ == &framebuffer
+            && boundFramebufferGeneration_ == generation)
+    {
+        return;
+    }
+
+    GlFramebufferObject const object = framebufferObjects_.get(*attachments,
+            [&](AttachmentFramebuffer::Snapshot const& snapshot)
+            {
+                return createFramebufferObject(d, gl, snapshot.attachments);
+            },
+            [&](GlFramebufferObject const& old)
+            {
+                deleteFramebufferObject(d, gl, old);
+            });
+
+    bindFramebuffer(d, gl, object.name);
+    setViewport(d, object.size);
+    boundFramebuffer_ = &framebuffer;
+    boundFramebufferGeneration_ = generation;
+}
+
+GlRenderState::GlFramebufferObject GlRenderState::createFramebufferObject(
+        Dispatched d, GlFunctions const& gl,
+        AttachmentFramebuffer::Attachments const& attachments)
+{
+    GlFramebufferObject object{ 0, attachments.size };
+    gl.glGenFramebuffers(1, &object.name);
+    bindFramebuffer(d, gl, object.name);
+
+    GLenum index = 0;
+    for (std::optional<Texture> const& target : attachments.color)
+    {
+        if (target.has_value())
+        {
+            GlTexture& texture = const_cast<GlTexture&>(
+                    target->getImpl<GlTexture>());
+            texture.allocate(d, gl);
+
+            gl.glFramebufferTexture2D(GL_FRAMEBUFFER,
+                    GL_COLOR_ATTACHMENT0 + index, GL_TEXTURE_2D,
+                    texture.getGlObject(), 0);
+        }
+
+        ++index;
+    }
+
+    // allocate() binds on whichever texture unit is active.
+    invalidateTextures(d);
+
+    if (attachments.depth.has_value())
+    {
+        GlRenderbuffer& depth = const_cast<GlRenderbuffer&>(
+                attachments.depth->getImpl<GlRenderbuffer>());
+        depth.makeCurrent(d, gl);
+
+        gl.glFramebufferRenderbuffer(GL_FRAMEBUFFER,
+                formatToGlDepthAttachment(depth.getFormat()),
+                GL_RENDERBUFFER, depth.getGlObject());
+    }
+
+    return object;
+}
+
+void GlRenderState::deleteFramebufferObject(Dispatched, GlFunctions const& gl,
+        GlFramebufferObject const& object)
+{
+    gl.glDeleteFramebuffers(1, &object.name);
+
+    // Deleting the bound object binds 0.
+    if (boundFramebufferObject_ == object.name)
+    {
+        boundFramebufferObject_ = std::nullopt;
+        boundFramebuffer_ = nullptr;
+    }
+}
+
+void GlRenderState::sweepFramebufferObjects(Dispatched d,
+        GlFunctions const& gl)
+{
+    framebufferObjects_.sweep([&](GlFramebufferObject const& object)
+        {
+            deleteFramebufferObject(d, gl, object);
+        });
 }
 
 void GlRenderState::pushSpec(Dispatched, GlFunctions const& gl,

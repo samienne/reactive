@@ -248,8 +248,9 @@ are in the top-level `docs/`.
   framebuffer's whole colour FIFO behind the commands before it. Like every
   non-draw command it bounds the GL draw sort, so it sees every draw pushed
   before it. The size is resolved on the render thread when the command runs
-  (`GlBaseFramebuffer::getSize(Dispatched)`; a default framebuffer's pixel size
-  lives only there) and returned in the `ReadbackImage`, so the caller never
+  (`GlBaseFramebuffer::getSize(Dispatched)` for a window framebuffer, whose
+  pixel size lives only there; an `AttachmentFramebuffer`'s attachments
+  otherwise) and returned in the `ReadbackImage`, so the caller never
   passes a size that a resize could have made stale. GL runs `glReadPixels`
   synchronously on the dispatcher thread
   (`GlRenderState::dispatchedRenderQueue`), which stalls the render thread until
@@ -270,12 +271,12 @@ are in the top-level `docs/`.
   framebuffers and GL fails their readback with `Unsupported`. The real-GL
   check is the manual `bquiheadlesstest`.
 - **`GlRenderState` caches GL state per context.** It skips a bind, program,
-  buffer, blend or cull-mode call when its cache says that state is already set,
-  so any GL call on that context made outside it (a texture `allocate` or
-  upload, a buffer `setData`) must update or invalidate the matching cache, or a
-  later draw silently uses the wrong object. Upload commands reset the cache
-  they touch, and an offscreen `GlFramebuffer::makeCurrent` that allocates its
-  targets drops the texture cache. The cache compares `getGlObjectId()`, a
+  buffer, blend or cull-mode call when its cache says that state is already
+  set, so any GL call on that context made outside it (a texture `allocate` or
+  upload, a buffer `setData`) must update or invalidate the matching cache, or
+  a later draw silently uses the wrong object. Upload commands reset the cache
+  they touch, and building a framebuffer object that allocates its targets
+  drops the texture cache. The cache compares `getGlObjectId()`, a
   `btl::UniqueId` per GL object, not GL names: GL hands a deleted name to the
   next object it creates, and deletes run on the transfer queue, which can be
   another context sharing the names, so a name match can be a different object.
@@ -322,7 +323,7 @@ are in the top-level `docs/`.
   `FORMAT_RGBA16F` -> `GL_RGBA16F` (uploaded as `GL_HALF_FLOAT`, linear,
   8 bytes a pixel). Depth formats make renderbuffers only: `FORMAT_DEPTH16`,
   `_DEPTH24`, `_DEPTH32`, `_DEPTH32F` attach at `GL_DEPTH_ATTACHMENT` and
-  `FORMAT_DEPTH24_STENCIL8` at `GL_DEPTH_STENCIL_ATTACHMENT`; `GlFramebuffer`
+  `FORMAT_DEPTH24_STENCIL8` at `GL_DEPTH_STENCIL_ATTACHMENT`; a framebuffer
   has no separate stencil target. `getBytes` is the upload pixel size the
   buffer checks use. Every switch over `Format` lists each enumerator with no
   `default`, so adding a format fails to compile until it is placed in each
@@ -415,14 +416,13 @@ buffers for a test to read back (`test/commandbuffertest.cpp`, avg's
 - **Declared formats are checked at draw time, in debug builds.** Every
   framebuffer reports `getColorFormat()` (attachment 0, `FORMAT_UNKNOWN`
   when empty) and `getDepthFormat()` (unset when there is none);
-  `GlFramebuffer` reads them off its attachments, the WGL/GLX window
+  `AttachmentFramebuffer` reads them off its attachments, the WGL/GLX window
   framebuffers answer with their platform's pixel-format request, and the
   dummy window's framebuffer answers `FORMAT_SRGBA` over
   `FORMAT_DEPTH24_STENCIL8`. `Pipeline::matchesTarget(framebuffer)` is the
   predicate: colour formats equal, depth present on both sides or neither,
   and equal when the target's is known (a target reporting
-  `FORMAT_UNKNOWN` depth, as the context-level `GlFramebuffer` for
-  framebuffer 0 does, accepts any declared depth). `GlRenderState` and
+  `FORMAT_UNKNOWN` depth accepts any declared depth). `GlRenderState` and
   `DummyRenderQueue` `assert` it for every draw command, so the check costs
   nothing once `NDEBUG` is defined; note Meson's default `b_ndebug=false`
   leaves asserts on in every buildtype unless the option is set. Tests
