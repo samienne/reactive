@@ -45,7 +45,7 @@ GlRenderContext::GlRenderContext(
     defaultFramebuffer_(*this, nullptr),
     sharedFramebuffer_(*this)
 {
-    dispatch([bgEnabled=platform.isBackgroundQueueEnabled()]
+    dispatch([this, bgEnabled=platform.isBackgroundQueueEnabled()]
             (Dispatched, GlFunctions const&)
     {
         std::cout << "GlVendor: " << glGetString(GL_VENDOR) << std::endl;
@@ -53,7 +53,14 @@ GlRenderContext::GlRenderContext(
         std::cout << "GlVersion: " << glGetString(GL_VERSION) << std::endl;
         std::cout << "BackgroundQueueEnabled: "
             << (bgEnabled ? "yes" : "no") << std::endl;
+
+        GLint alignment = 0;
+        glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
+        uniformBufferOffsetAlignment_ = alignment > 0
+            ? static_cast<size_t>(alignment) : 256;
     });
+
+    wait();
 }
 
 GlRenderContext::~GlRenderContext()
@@ -223,14 +230,20 @@ std::shared_ptr<PipelineImpl> GlRenderContext::makePipelineWithBlend(
             cullMode);
 }
 
-std::shared_ptr<UniformSetImpl> GlRenderContext::makeUniformSetImpl()
+std::shared_ptr<UniformSetImpl> GlRenderContext::makeUniformSetImpl(
+        ShaderInterface iface)
 {
-    return objectManager_.makeUniformSet();
+    return objectManager_.makeUniformSet(std::move(iface));
 }
 
 bool GlRenderContext::canReadback() const
 {
     return true;
+}
+
+size_t GlRenderContext::getUniformBufferOffsetAlignment() const
+{
+    return uniformBufferOffsetAlignment_;
 }
 
 } // namespace

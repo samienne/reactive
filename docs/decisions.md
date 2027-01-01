@@ -5,8 +5,9 @@ entries against `3ba9415` (2026-09-28); the pixel readback entry against
 `5a26b28f` (2026-11-22); the fence and backpressure entries against
 `f1595378` (2026-11-22); the remote window adapter in the frame loop entry
 against `b35b75f0` (2026-11-29); the draw order entry against `882e35a7`
-(2026-12-27); the text entries against `f1784a9a` (2026-12-03); the standard
-memory resources entry against `40e6d4f0` (2027-01-01).*
+(2026-12-27); the text entries against `f1784a9a` (2026-12-03); the shader
+interface entry against `46124af6` (2026-11-11); the standard memory resources
+entry against `40e6d4f0` (2027-01-01).*
 
 Why non-obvious choices were made, so they are not re-litigated. Newest first.
 Each entry is intentionally short: the decision and its rationale.
@@ -27,6 +28,39 @@ or swap, and it falls back to a default resource. Code built on btl's
 allocator relies on a copied or moved value keeping its source's resource and
 on every container being given one explicitly. The statistics resource is kept
 because the standard library has no resource that counts allocations.
+
+## The shader interface is declared, not introspected
+
+A program's inputs - vertex attributes and their locations, uniform blocks
+with their bindings and std140 members, samplers and their units - are an
+`ase::ShaderInterface` the caller declares and passes to `makeProgram`. Every
+backend consumes the declaration: GL applies the locations, bindings and units
+at link and, in debug builds, reflects the linked program to check that the
+shader agrees; the dummy backend just stores it. Shaders are bytes in a
+language the backend lists, so GLSL text carries no `layout(binding = N)`.
+Block contents are produced from the same declaration, either as a typed
+`UniformBlock<T>` whose struct layout is checked at construction, or by name
+through `UniformValues`, and are written once a frame into a `UniformRing`
+whose upload goes ahead of the draws. `docs/design/shader-interface.md` is the
+full design.
+
+**Why:** the contract used to be split three ways - bindings in the GLSL
+text, integers in C++, attribute names found by GL introspection - and no one
+place owned it. An attribute the shader did not declare was silently dropped,
+the headless backend resolved every name to -1 so tests could not check a
+vertex layout, block bytes were laid out by hand, and every uniform update was
+a `pushUpload` fence that split the draw batch. Backends for WGSL, Metal or
+HLSL bind by slot and have no GL-style introspection to lean on, so names
+could never be the portable contract. Rejected: keeping introspection as the
+truth (GL-only, and the shader text decides what C++ must send); a slot-only
+API (effect parameters arrive by name from the render tree, and a struct per
+user effect is not acceptable); a by-name-only API (the painter's hot path
+pays a lookup per member, or callers cache offsets by hand again); an optional
+"introspect for me" fallback (behaviour would differ by backend, bringing the
+silent drop back); runtime cross-compilation (a compiler toolchain in the
+application, and shipped shaders depending on the device's translator). The
+two setting styles share one layout computation so they cannot drift and one
+validator covers both.
 
 ## Text is drawn from a glyph atlas, not tessellated every frame
 

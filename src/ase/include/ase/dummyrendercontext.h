@@ -60,9 +60,16 @@ namespace ase
                 BlendMode dstFactor,
                 CullMode cullMode) override;
 
-        std::shared_ptr<UniformSetImpl> makeUniformSetImpl() override;
+        std::shared_ptr<UniformSetImpl> makeUniformSetImpl(
+                ShaderInterface iface) override;
 
         bool canReadback() const override;
+
+        /**
+         * @brief 256, the strictest alignment a GL implementation may
+         * require.
+         */
+        size_t getUniformBufferOffsetAlignment() const override;
 
     private:
         // Upward-strong ref to the platform this context was made by; keeps the

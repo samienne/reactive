@@ -137,9 +137,14 @@ Pipeline RenderContext::makePipelineWithBlend(
                 cullMode));
 }
 
-UniformSet RenderContext::makeUniformSet()
+UniformSet RenderContext::makeUniformSet(ShaderInterface iface)
 {
-    return UniformSet(d()->makeUniformSetImpl());
+    return UniformSet(d()->makeUniformSetImpl(std::move(iface)));
+}
+
+size_t RenderContext::getUniformBufferOffsetAlignment() const
+{
+    return d()->getUniformBufferOffsetAlignment();
 }
 
 } // namespace ase

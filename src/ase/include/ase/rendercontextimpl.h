@@ -84,8 +84,11 @@ namespace ase
                 BlendMode dstFactor,
                 CullMode cullMode) = 0;
 
-        virtual std::shared_ptr<UniformSetImpl> makeUniformSetImpl() = 0;
+        virtual std::shared_ptr<UniformSetImpl> makeUniformSetImpl(
+                ShaderInterface iface) = 0;
 
         virtual bool canReadback() const = 0;
+
+        virtual size_t getUniformBufferOffsetAlignment() const = 0;
     };
 }
