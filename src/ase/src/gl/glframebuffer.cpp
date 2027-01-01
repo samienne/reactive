@@ -138,6 +138,14 @@ void GlFramebuffer::makeCurrent(Dispatched d, GlDispatchedContext&,
             gl.glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
                     GL_RENDERBUFFER, depth.getGlObject());
         }
+        else
+        {
+            gl.glFramebufferRenderbuffer(
+                    GL_FRAMEBUFFER,
+                    GL_DEPTH_ATTACHMENT,
+                    GL_RENDERBUFFER,
+                    0);
+        }
     }
 
     // A window framebuffer sizes the viewport to its drawable; an offscreen one
