@@ -7,7 +7,7 @@ OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count
 and draw order notes against `882e35a7` (2026-12-27); the texture note
 against `f1784a9a` (2026-12-03); the WGL pixel format note against `bd81421e`
-(2027-01-01).*
+(2027-01-01); the shader interface section against `46124af6` (2026-11-11).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -305,3 +305,30 @@ are in the top-level `docs/`.
   for any Windows build; those assume an MSVC-compatible driver, which is why
   clang must be `clang-cl`, not `clang++` (the build notes in the repo-root
   `AGENTS.md` cover this).
+
+## Shader interface and uniforms
+
+The contract between a program and the C++ that feeds it is a
+`ShaderInterface` (`shaderinterface.h`) the caller declares: vertex attributes
+with their locations, uniform blocks with their bindings and std140 members,
+samplers with their units. `docs/design/shader-interface.md` is the design;
+`docs/decisions.md` records why it is declared rather than introspected.
+
+- **Shaders are bytes in a declared language.**
+  `RenderContext::getShaderLanguages` lists what a backend compiles (GL:
+  GLSL 330; dummy: everything) and `makeShader` takes a stage, a language
+  and a `Buffer`, so a caller picks its variant from the list instead of
+  assuming GLSL. `makeProgram` takes the two shaders and the interface.
+- **GL applies the declaration at link; reflection only validates.** The GL
+  backend sets attribute locations before linking and the block bindings and
+  sampler units after it, straight from the declaration, so GLSL 330 source
+  needs no `layout(binding = N)` and no 420pack extension. In debug builds it
+  then reflects the linked program and compares: a declared name the shader
+  lacks, or a location, binding, unit or std140 offset that differs, fails
+  loudly instead of rendering garbage. Release builds skip the comparison.
+  All of it runs on the background context, whose `glFlush` must come last:
+  the main context is not guaranteed to see program state set after it.
+  The dummy backend stores the declaration and reflects nothing, so headless
+  tests see the same resolved vertex specs as GL (`Pipeline::getVertexSpec`).
+- Textures stay positional on the draw: index i binds unit i, and the
+  declaration says which sampler lives there.

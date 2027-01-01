@@ -1,11 +1,14 @@
+#include <ase/buffer.h>
 #include <ase/commandbuffer.h>
 #include <ase/dummyplatform.h>
-#include <ase/fragmentshader.h>
 #include <ase/platform.h>
 #include <ase/rendercommand.h>
 #include <ase/rendercontext.h>
 #include <ase/renderqueue.h>
-#include <ase/vertexshader.h>
+#include <ase/shader.h>
+#include <ase/shaderinterface.h>
+#include <ase/shaderlanguage.h>
+#include <ase/uniformset.h>
 #include <ase/vertexspec.h>
 
 #include <btl/runloop.h>
@@ -27,8 +30,13 @@ namespace
             std::optional<uint32_t> instanceCount)
     {
         Program program = context.makeProgram(
-                context.makeVertexShader(""),
-                context.makeFragmentShader(""));
+                context.makeShader(ShaderStage::Vertex,
+                        ShaderLanguage::Glsl330,
+                        Buffer()),
+                context.makeShader(ShaderStage::Fragment,
+                        ShaderLanguage::Glsl330,
+                        Buffer()),
+                ShaderInterface());
         Pipeline pipeline = context.makePipeline(program, VertexSpec());
 
         if (instanceCount)

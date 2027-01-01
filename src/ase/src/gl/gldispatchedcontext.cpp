@@ -79,6 +79,12 @@ void GlDispatchedContext::setGlFunctions(GlFunctions gl)
     assert(gl.glDrawArraysInstanced);
     assert(gl.glDrawElementsInstanced);
     assert(gl.glGetUniformBlockIndex);
+    assert(gl.glBindAttribLocation);
+    assert(gl.glUniformBlockBinding);
+    assert(gl.glGetActiveUniformBlockiv);
+    assert(gl.glGetActiveUniformBlockName);
+    assert(gl.glGetActiveUniformsiv);
+    assert(gl.glGetUniformiv);
     assert(gl.glActiveTexture);
     assert(gl.glGenRenderbuffers);
     assert(gl.glRenderbufferStorage);
