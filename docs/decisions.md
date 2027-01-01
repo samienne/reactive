@@ -32,6 +32,23 @@ allocator relies on a copied or moved value keeping its source's resource and
 on every container being given one explicitly. The statistics resource is kept
 because the standard library has no resource that counts allocations.
 
+## Outlines are carried inside the `Drawing` and lifted out of sub-drawings
+
+A `Drawing` carries the outline shapes of the widgets that produced it
+next to its elements; the renderer never reads them. Every drawing
+operation (transform, scale, clip, `filterByRect`, concatenation, `over`)
+applies to both, so outlines arrive at a shadow boundary transformed and
+clipped. Whatever wraps a drawing into an element holding a sub-drawing
+lifts the inner drawing's outlines onto the drawing that holds the
+element, through `Drawing::liftSubDrawing`, so only the outermost drawing
+holds them; the root drops what no boundary took.
+
+**Why:** the drawing operations already place and clip what a widget
+paints, so the outline gets the same placement for free and no render
+tree node needs to know about it. Rejected: carrying outlines next to the
+drawing through the render tree, with an outline node around every shape
+widget (every node kind would have to forward them).
+
 ## Sub-drawings use scratch targets and one pooled depth buffer per size
 
 An effect element's sub-drawing input is rendered into a scratch target
