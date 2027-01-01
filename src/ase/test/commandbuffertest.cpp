@@ -44,7 +44,7 @@ namespace
             buffer.push(
                     context.makeFramebuffer(),
                     pipeline,
-                    context.makeUniformSet(),
+                    context.makeUniformSet(ShaderInterface()),
                     context.makeVertexBuffer(),
                     std::nullopt,
                     {},
@@ -56,7 +56,7 @@ namespace
             buffer.push(
                     context.makeFramebuffer(),
                     pipeline,
-                    context.makeUniformSet(),
+                    context.makeUniformSet(ShaderInterface()),
                     context.makeVertexBuffer(),
                     std::nullopt,
                     {},

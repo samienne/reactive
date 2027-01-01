@@ -71,7 +71,7 @@ namespace ase
                 BlendMode dstFactor,
                 CullMode cullMode);
 
-        std::shared_ptr<GlUniformSet> makeUniformSet();
+        std::shared_ptr<GlUniformSet> makeUniformSet(ShaderInterface iface);
 
     private:
         GlRenderContext& context_;

@@ -116,7 +116,16 @@ namespace ase
                 BlendMode dstFactor,
                 CullMode cullMode = CullMode::Off);
 
-        UniformSet makeUniformSet();
+        /**
+         * @brief A uniform set for the blocks iface declares.
+         */
+        UniformSet makeUniformSet(ShaderInterface iface);
+
+        /**
+         * @brief The alignment, in bytes, a bound uniform buffer range's
+         * offset must have on this context.
+         */
+        size_t getUniformBufferOffsetAlignment() const;
 
         /** @brief A co-owning handle to this context's implementation.
          *
