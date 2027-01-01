@@ -91,7 +91,8 @@ std::shared_ptr<FramebufferImpl> DummyRenderContext::makeFramebufferImpl()
 
 std::shared_ptr<PipelineImpl> DummyRenderContext::makePipeline(
         Program program,
-        VertexSpec /*spec*/)
+        VertexSpec /*spec*/,
+        CullMode /*cullMode*/)
 {
     return std::make_shared<DummyPipeline>(std::move(program));
 }
@@ -100,7 +101,8 @@ std::shared_ptr<PipelineImpl> DummyRenderContext::makePipelineWithBlend(
         Program program,
         VertexSpec /*spec*/,
         BlendMode /*srcFactor*/,
-        BlendMode /*dstFactor*/)
+        BlendMode /*dstFactor*/,
+        CullMode /*cullMode*/)
 {
     return std::make_shared<DummyPipeline>(std::move(program));
 }

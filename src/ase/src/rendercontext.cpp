@@ -95,18 +95,30 @@ Framebuffer RenderContext::makeFramebuffer()
     return Framebuffer(d()->makeFramebufferImpl());
 }
 
-Pipeline RenderContext::makePipeline(Program program, VertexSpec vertexSpec)
+Pipeline RenderContext::makePipeline(
+        Program program,
+        VertexSpec vertexSpec,
+        CullMode cullMode)
 {
-    return Pipeline(d()->makePipeline(std::move(program),
-                std::move(vertexSpec)));
+    return Pipeline(d()->makePipeline(
+                std::move(program),
+                std::move(vertexSpec),
+                cullMode));
 }
 
-Pipeline RenderContext::makePipelineWithBlend(Program program,
-        VertexSpec vertexSpec, BlendMode srcFactor, BlendMode dstFactor)
+Pipeline RenderContext::makePipelineWithBlend(
+        Program program,
+        VertexSpec vertexSpec,
+        BlendMode srcFactor,
+        BlendMode dstFactor,
+        CullMode cullMode)
 {
     return Pipeline(d()->makePipelineWithBlend(
-                std::move(program), std::move(vertexSpec), srcFactor,
-                dstFactor));
+                std::move(program),
+                std::move(vertexSpec),
+                srcFactor,
+                dstFactor,
+                cullMode));
 }
 
 UniformSet RenderContext::makeUniformSet()
