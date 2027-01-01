@@ -158,6 +158,7 @@ GlRenderState::~GlRenderState()
 
         fences_.clear();
 
+        idlePeriod_.reset();
         if (dispatcher_.hasIdleFunc(d))
             dispatcher_.unsetIdleFunc(d);
     });
@@ -186,6 +187,7 @@ void GlRenderState::submit(CommandBuffer&& commands)
         }
 
         sweepFramebufferObjects(d, gl);
+        updateIdle(d);
     });
 }
 
@@ -649,7 +651,7 @@ void GlRenderState::dispatchedRenderQueue(Dispatched d, GlFunctions const& gl,
     checkFences(d, gl);
 }
 
-void GlRenderState::checkFences(Dispatched d, GlFunctions const& gl)
+void GlRenderState::checkFences(Dispatched, GlFunctions const& gl)
 {
     ZoneScoped;
 
@@ -688,19 +690,6 @@ void GlRenderState::checkFences(Dispatched d, GlFunctions const& gl)
     // Never fulfil here: this runs on the render thread, and in the idle
     // poll under the dispatcher's mutex.
     drain_->post(std::move(signaled));
-
-    if (!fences_.empty() && !dispatcher_.hasIdleFunc(d))
-    {
-        dispatcher_.setIdleFunc(d, std::chrono::duration<float>(0.016f),
-                [this](Dispatched idle, GlFunctions const& gl)
-                {
-                    checkFences(idle, gl);
-                });
-    }
-    else if (fences_.empty() && dispatcher_.hasIdleFunc(d))
-    {
-        dispatcher_.unsetIdleFunc(d);
-    }
 }
 
 void GlRenderState::bindTarget(Dispatched d, GlFunctions const& gl,
@@ -803,6 +792,40 @@ void GlRenderState::sweepFramebufferObjects(Dispatched d,
         {
             deleteFramebufferObject(d, gl, object);
         });
+}
+
+void GlRenderState::onIdle(Dispatched d, GlFunctions const& gl)
+{
+    checkFences(d, gl);
+    sweepFramebufferObjects(d, gl);
+    updateIdle(d);
+}
+
+void GlRenderState::updateIdle(Dispatched d)
+{
+    std::optional<std::chrono::milliseconds> period;
+    if (!fences_.empty())
+        period = std::chrono::milliseconds(16);
+    else if (!framebufferObjects_.empty())
+        period = std::chrono::seconds(1);
+
+    if (period == idlePeriod_)
+        return;
+
+    idlePeriod_ = period;
+    if (period)
+    {
+        dispatcher_.setIdleFunc(d,
+                *period,
+                [this](Dispatched idle, GlFunctions const& gl)
+                {
+                    onIdle(idle, gl);
+                });
+    }
+    else
+    {
+        dispatcher_.unsetIdleFunc(d);
+    }
 }
 
 void GlRenderState::pushSpec(Dispatched, GlFunctions const& gl,

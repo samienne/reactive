@@ -12,6 +12,7 @@
 
 #include <btl/uniqueid.h>
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -70,6 +71,8 @@ namespace ase
         void deleteFramebufferObject(Dispatched, GlFunctions const& gl,
                 GlFramebufferObject const& object);
         void sweepFramebufferObjects(Dispatched, GlFunctions const& gl);
+        void onIdle(Dispatched, GlFunctions const& gl);
+        void updateIdle(Dispatched);
 
     private:
         GlDispatchedContext& dispatcher_;
@@ -87,6 +90,7 @@ namespace ase
         std::shared_ptr<FenceDrain> drain_;
 
         FramebufferObjectCache<GlFramebufferObject> framebufferObjects_;
+        std::optional<std::chrono::milliseconds> idlePeriod_;
 
         // Current state
         Vector2i viewportSize_ = Vector2i(0, 0);

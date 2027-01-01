@@ -5,7 +5,7 @@ namespace ase
 
 AttachmentFramebuffer::AttachmentFramebuffer() :
     id_(btl::makeUniqueId()),
-    generation_(0)
+    generation_(std::make_shared<std::atomic<uint64_t>>(0))
 {
 }
 
@@ -16,14 +16,20 @@ btl::UniqueId AttachmentFramebuffer::getId() const noexcept
 
 uint64_t AttachmentFramebuffer::getGeneration() const noexcept
 {
-    return generation_.load(std::memory_order_acquire);
+    return generation_->load(std::memory_order_acquire);
+}
+
+std::shared_ptr<std::atomic<uint64_t> const>
+AttachmentFramebuffer::getGenerationCounter() const
+{
+    return generation_;
 }
 
 AttachmentFramebuffer::Snapshot AttachmentFramebuffer::snapshot() const
 {
     std::unique_lock<std::mutex> lock(mutex_);
     return Snapshot{
-        generation_.load(std::memory_order_relaxed),
+        generation_->load(std::memory_order_relaxed),
         attachments_
     };
 }
@@ -39,7 +45,7 @@ void AttachmentFramebuffer::setColorTarget(size_t index, Texture texture)
     std::unique_lock<std::mutex> lock(mutex_);
     attachments_.color.at(index).emplace(std::move(texture));
     updateSize();
-    generation_.fetch_add(1, std::memory_order_release);
+    generation_->fetch_add(1, std::memory_order_release);
 }
 
 void AttachmentFramebuffer::unsetColorTarget(size_t index)
@@ -47,21 +53,21 @@ void AttachmentFramebuffer::unsetColorTarget(size_t index)
     std::unique_lock<std::mutex> lock(mutex_);
     attachments_.color.at(index).reset();
     updateSize();
-    generation_.fetch_add(1, std::memory_order_release);
+    generation_->fetch_add(1, std::memory_order_release);
 }
 
 void AttachmentFramebuffer::setDepthTarget(Renderbuffer buffer)
 {
     std::unique_lock<std::mutex> lock(mutex_);
     attachments_.depth.emplace(std::move(buffer));
-    generation_.fetch_add(1, std::memory_order_release);
+    generation_->fetch_add(1, std::memory_order_release);
 }
 
 void AttachmentFramebuffer::unsetDepthTarget()
 {
     std::unique_lock<std::mutex> lock(mutex_);
     attachments_.depth.reset();
-    generation_.fetch_add(1, std::memory_order_release);
+    generation_->fetch_add(1, std::memory_order_release);
 }
 
 Format AttachmentFramebuffer::getColorFormat() const

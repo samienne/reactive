@@ -68,6 +68,13 @@ namespace ase
         uint64_t getGeneration() const noexcept;
 
         /**
+         * @brief The counter behind getGeneration(); it outlives the
+         * framebuffer.
+         */
+        std::shared_ptr<std::atomic<uint64_t> const> getGenerationCounter()
+            const;
+
+        /**
          * @brief The current attachments and the generation they belong to.
          */
         Snapshot snapshot() const;
@@ -89,7 +96,7 @@ namespace ase
 
     private:
         btl::UniqueId const id_;
-        std::atomic<uint64_t> generation_;
+        std::shared_ptr<std::atomic<uint64_t>> const generation_;
         mutable std::mutex mutex_;
         Attachments attachments_;
     };
