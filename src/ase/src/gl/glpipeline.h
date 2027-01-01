@@ -41,8 +41,8 @@ namespace ase
         bool operator<(GlPipeline const& rhs) const;
 
         virtual Program const& getProgram() const override;
-        VertexSpec const& getVertexSpec() const;
-        bool isBlendEnabled() const;
+        VertexSpec const& getVertexSpec() const override;
+        bool isBlendEnabled() const override;
         BlendMode getSrcFactor() const;
         BlendMode getDstFactor() const;
         CullMode getCullMode() const;

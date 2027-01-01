@@ -2,8 +2,7 @@
 
 #include "glplatform.h"
 #include "glprogram.h"
-#include "glfragmentshader.h"
-#include "glvertexshader.h"
+#include "glshader.h"
 #include "glvertexbuffer.h"
 #include "glindexbuffer.h"
 #include "gluniformbuffer.h"
@@ -19,8 +18,8 @@
 
 #include "commandbuffer.h"
 #include "rendercommand.h"
-#include "vertexshader.h"
-#include "fragmentshader.h"
+#include "shader.h"
+#include "shaderinterface.h"
 #include "buffer.h"
 #include "debug.h"
 
@@ -46,7 +45,7 @@ GlRenderContext::GlRenderContext(
     defaultFramebuffer_(*this, nullptr),
     sharedFramebuffer_(*this)
 {
-    dispatch([bgEnabled=platform.isBackgroundQueueEnabled()]
+    dispatch([this, bgEnabled=platform.isBackgroundQueueEnabled()]
             (Dispatched, GlFunctions const&)
     {
         std::cout << "GlVendor: " << glGetString(GL_VENDOR) << std::endl;
@@ -54,7 +53,14 @@ GlRenderContext::GlRenderContext(
         std::cout << "GlVersion: " << glGetString(GL_VERSION) << std::endl;
         std::cout << "BackgroundQueueEnabled: "
             << (bgEnabled ? "yes" : "no") << std::endl;
+
+        GLint alignment = 0;
+        glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &alignment);
+        uniformBufferOffsetAlignment_ = alignment > 0
+            ? static_cast<size_t>(alignment) : 256;
     });
+
+    wait();
 }
 
 GlRenderContext::~GlRenderContext()
@@ -139,23 +145,31 @@ GlFramebuffer& GlRenderContext::getSharedFramebuffer(Dispatched)
     return sharedFramebuffer_;
 }
 
+std::vector<ShaderLanguage> const& GlRenderContext::getShaderLanguages()
+    const
+{
+    static std::vector<ShaderLanguage> const languages = {
+        ShaderLanguage::Glsl330
+    };
+
+    return languages;
+}
+
+std::shared_ptr<ShaderImpl> GlRenderContext::makeShaderImpl(
+        ShaderStage stage,
+        ShaderLanguage /*language*/,
+        Buffer const& source)
+{
+    return objectManager_.makeShader(stage, source);
+}
+
 std::shared_ptr<ProgramImpl> GlRenderContext::makeProgramImpl(
-        VertexShader const& vertexShader,
-        FragmentShader const& fragmentShader)
+        Shader const& vertexShader,
+        Shader const& fragmentShader,
+        ShaderInterface iface)
 {
-    return objectManager_.makeProgram(vertexShader, fragmentShader);
-}
-
-std::shared_ptr<VertexShaderImpl> GlRenderContext::makeVertexShaderImpl(
-        std::string const& source)
-{
-    return objectManager_.makeVertexShader(source);
-}
-
-std::shared_ptr<FragmentShaderImpl> GlRenderContext::makeFragmentShaderImpl(
-        std::string const& source)
-{
-    return objectManager_.makeFragmentShader(source);
+    return objectManager_.makeProgram(vertexShader, fragmentShader,
+            std::move(iface));
 }
 
 std::shared_ptr<VertexBufferImpl> GlRenderContext::makeVertexBufferImpl()
@@ -216,14 +230,20 @@ std::shared_ptr<PipelineImpl> GlRenderContext::makePipelineWithBlend(
             cullMode);
 }
 
-std::shared_ptr<UniformSetImpl> GlRenderContext::makeUniformSetImpl()
+std::shared_ptr<UniformSetImpl> GlRenderContext::makeUniformSetImpl(
+        ShaderInterface iface)
 {
-    return objectManager_.makeUniformSet();
+    return objectManager_.makeUniformSet(std::move(iface));
 }
 
 bool GlRenderContext::canReadback() const
 {
     return true;
+}
+
+size_t GlRenderContext::getUniformBufferOffsetAlignment() const
+{
+    return uniformBufferOffsetAlignment_;
 }
 
 } // namespace

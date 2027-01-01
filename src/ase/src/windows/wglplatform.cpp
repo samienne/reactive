@@ -31,6 +31,7 @@
 #include <iostream>
 #include <queue>
 #include <algorithm>
+#include <utility>
 
 namespace ase
 {
@@ -81,34 +82,93 @@ HWND createDummyWindow()
     return hwnd;
 }
 
-HGLRC createDummyContext(PIXELFORMATDESCRIPTOR pfd, HWND dummyWindow)
+namespace
 {
-    HDC dummyDc = GetDC(dummyWindow);
-    int dummyPixelFormat = ChoosePixelFormat(dummyDc, &pfd);
-    SetPixelFormat(dummyDc, dummyPixelFormat, &pfd);
+    struct WindowGuard
+    {
+        explicit WindowGuard(HWND window) :
+            window(window)
+        {
+        }
 
-    HGLRC dummyContext = wglCreateContext(dummyDc);
+        WindowGuard(WindowGuard const&) = delete;
+        WindowGuard& operator=(WindowGuard const&) = delete;
 
-    return dummyContext;
-}
+        ~WindowGuard()
+        {
+            if (window)
+            {
+                DestroyWindow(window);
+            }
+        }
 
-PFNWGLCREATECONTEXTATTRIBSARBPROC getWglCreateContextAttribsARB(
-        HDC dc, HGLRC context)
-{
-    wglMakeCurrent(dc, context);
+        HWND window;
+    };
 
-    PFNWGLCREATECONTEXTATTRIBSARBPROC wglCreateContextAttribsARB =
-        (PFNWGLCREATECONTEXTATTRIBSARBPROC) wglGetProcAddress(
-                "wglCreateContextAttribsARB");
+    struct ContextGuard
+    {
+        ContextGuard() = default;
+        ContextGuard(ContextGuard const&) = delete;
+        ContextGuard& operator=(ContextGuard const&) = delete;
 
-    wglMakeCurrent(NULL, NULL);
+        ~ContextGuard()
+        {
+            if (!context)
+            {
+                return;
+            }
 
-    if (!wglCreateContextAttribsARB)
-        throw std::runtime_error("Unable to get wglCreateContextAttribsARB.");
+            if (wglGetCurrentContext() == context)
+            {
+                wglMakeCurrent(nullptr, nullptr);
+            }
 
-    return wglCreateContextAttribsARB;
-}
+            wglDeleteContext(context);
+        }
 
+        HGLRC context = nullptr;
+    };
+
+    // Colour bits exclude alpha in both the PFD and the ARB attributes.
+    int const colorBits = 24;
+    int const alphaBits = 8;
+    int const depthBits = 24;
+    int const stencilBits = 8;
+
+    template <typename T>
+    T getWglProc(char const* name)
+    {
+        return reinterpret_cast<T>(wglGetProcAddress(name));
+    }
+
+    int chooseSrgbPixelFormat(HDC dc, PFNWGLCHOOSEPIXELFORMATARBPROC choose)
+    {
+        int const attribs[] = {
+            WGL_DRAW_TO_WINDOW_ARB, TRUE,
+            WGL_SUPPORT_OPENGL_ARB, TRUE,
+            WGL_DOUBLE_BUFFER_ARB, TRUE,
+            WGL_ACCELERATION_ARB, WGL_FULL_ACCELERATION_ARB,
+            WGL_PIXEL_TYPE_ARB, WGL_TYPE_RGBA_ARB,
+            WGL_COLOR_BITS_ARB, colorBits,
+            WGL_ALPHA_BITS_ARB, alphaBits,
+            WGL_DEPTH_BITS_ARB, depthBits,
+            WGL_STENCIL_BITS_ARB, stencilBits,
+            WGL_FRAMEBUFFER_SRGB_CAPABLE_ARB, TRUE,
+            0
+        };
+
+        UINT const maxFormats = 1;
+        int format = 0;
+        UINT count = 0;
+        if (!choose(dc, attribs, nullptr, maxFormats, &format, &count)
+                || count == 0)
+        {
+            return 0;
+        }
+
+        return format;
+    }
+} // namespace
 
 WglPlatform::WglPlatform(btl::RunLoop& loop) :
     GlPlatform(loop)
@@ -117,21 +177,73 @@ WglPlatform::WglPlatform(btl::RunLoop& loop) :
     {
         SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE);
 
-        dummyWindow_ = createDummyWindow();
-        if (!dummyWindow_)
-            throw std::runtime_error("Unable to create a dummy window.");
+        // A window takes a pixel format only once, so the context that
+        // loads the WGL entry points gets a throwaway window.
+        PIXELFORMATDESCRIPTOR const pfd = getPixelFormatDescriptor();
+        {
+            WindowGuard bootstrapWindow(createDummyWindow());
+            HDC bootstrapDc = GetDC(bootstrapWindow.window);
+            pixelFormat_ = ChoosePixelFormat(bootstrapDc, &pfd);
+            ContextGuard bootstrapContext;
+            if (pixelFormat_
+                    && SetPixelFormat(bootstrapDc, pixelFormat_, &pfd))
+            {
+                bootstrapContext.context = wglCreateContext(bootstrapDc);
+            }
 
-        dummyDc_ = GetDC(dummyWindow_);
-        if (!dummyDc_)
+            if (!bootstrapContext.context)
+            {
+                throw std::runtime_error(
+                        "Unable to create a bootstrap context: "
+                        + getLastErrorString());
+            }
+
+            wglMakeCurrent(bootstrapDc, bootstrapContext.context);
+            wglCreateContextAttribsARB_ =
+                getWglProc<PFNWGLCREATECONTEXTATTRIBSARBPROC>(
+                        "wglCreateContextAttribsARB");
+            auto wglChoosePixelFormatARB =
+                getWglProc<PFNWGLCHOOSEPIXELFORMATARBPROC>(
+                        "wglChoosePixelFormatARB");
+
+            if (!wglChoosePixelFormatARB)
+            {
+                DBG("WglPlatform: wglChoosePixelFormatARB unavailable, "
+                        "keeping the legacy pixel format");
+            }
+            else if (int format = chooseSrgbPixelFormat(
+                        bootstrapDc,
+                        wglChoosePixelFormatARB))
+            {
+                pixelFormat_ = format;
+            }
+            else
+            {
+                DBG("WglPlatform: no sRGB-capable pixel format, "
+                        "keeping the legacy pixel format");
+            }
+        }
+
+        if (!wglCreateContextAttribsARB_)
+        {
+            throw std::runtime_error(
+                    "Unable to get wglCreateContextAttribsARB.");
+        }
+
+        WindowGuard dummyWindow(createDummyWindow());
+        HDC dummyDc = GetDC(dummyWindow.window);
+        if (!dummyDc)
             throw std::runtime_error("No dummy DC available.");
 
-        dummyContext_ = createDummyContext(getPixelFormatDescriptor(),
-                dummyWindow_);
-        if (!dummyContext_)
+        setPixelFormat(dummyDc);
+        ContextGuard dummyContext;
+        dummyContext.context = wglCreateContext(dummyDc);
+        if (!dummyContext.context)
             throw std::runtime_error("Unable to create a dummy context");
 
-        wglCreateContextAttribsARB_ = getWglCreateContextAttribsARB(
-                dummyDc_, dummyContext_);
+        dummyDc_ = dummyDc;
+        dummyWindow_ = std::exchange(dummyWindow.window, nullptr);
+        dummyContext_ = std::exchange(dummyContext.context, nullptr);
     }
     catch(std::exception& e)
     {
@@ -226,11 +338,24 @@ PIXELFORMATDESCRIPTOR WglPlatform::getPixelFormatDescriptor() const
     pfd.nSize = sizeof(pfd);
     pfd.dwFlags = PFD_DOUBLEBUFFER | PFD_SUPPORT_OPENGL | PFD_DRAW_TO_WINDOW;
     pfd.iPixelType = PFD_TYPE_RGBA;
-    pfd.cColorBits = 32;
-    pfd.cDepthBits = 24;
-    pfd.cStencilBits = 8;
+    pfd.cColorBits = colorBits;
+    pfd.cAlphaBits = alphaBits;
+    pfd.cDepthBits = depthBits;
+    pfd.cStencilBits = stencilBits;
 
     return pfd;
+}
+
+void WglPlatform::setPixelFormat(HDC dc) const
+{
+    PIXELFORMATDESCRIPTOR pfd = {};
+    DescribePixelFormat(dc, pixelFormat_, sizeof(pfd), &pfd);
+
+    if (!SetPixelFormat(dc, pixelFormat_, &pfd))
+    {
+        throw std::runtime_error("Unable to set pixel format: "
+                + getLastErrorString());
+    }
 }
 
 std::string WglPlatform::getLastErrorString()

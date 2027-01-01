@@ -42,6 +42,19 @@ void DummyRenderQueue::submit(CommandBuffer&& commandBuffer)
     }
 
     drain_->post(std::move(signaled));
+
+    if (recording_)
+        submissions_.push_back(std::move(commandBuffer));
+}
+
+void DummyRenderQueue::recordSubmissions(bool record)
+{
+    recording_ = record;
+}
+
+std::vector<CommandBuffer> const& DummyRenderQueue::getSubmissions() const
+{
+    return submissions_;
 }
 
 } // namespace

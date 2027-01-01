@@ -4,9 +4,10 @@
 `5a26b28f` (2026-11-22); the fence and backpressure notes against `f1595378`
 (2026-11-22); the GL state cache note against `51acd0f9` (2026-12-03); the
 OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
-pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count
-and draw order notes against `882e35a7` (2026-12-27); the texture note
-against `f1784a9a` (2026-12-03).*
+pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count and
+draw order notes against `882e35a7` (2026-12-27); the texture note against
+`f1784a9a` (2026-12-03); the WGL pixel format note against `4c040783`
+(2027-01-01); the shader interface section against `43658e69` (2026-11-12).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -55,6 +56,19 @@ are in the top-level `docs/`.
   returns the native backend where one exists (GLX/WGL) and the dummy otherwise;
   a dependent that must avoid opening a real window (e.g. `apptest` in
   `src/bqui/meson.build`) keys off the target OS.
+- **WGL pixel format.** `WglPlatform` picks one pixel format at construction
+  and `setPixelFormat(dc)` applies it to the dummy DC and every window: the
+  shared contexts are created against the dummy DC, so the two must agree. It
+  bootstraps a legacy context on a throwaway window (a window takes a pixel
+  format only once) to load `wglChoosePixelFormatARB` and
+  `wglCreateContextAttribsARB`, then asks for a double-buffered RGBA8 format
+  with 24/8 depth/stencil and `WGL_FRAMEBUFFER_SRGB_CAPABLE_ARB` (GLX asks for
+  `GLX_FRAMEBUFFER_SRGB_CAPABLE_EXT`); when the entry point is missing or no
+  such format exists it keeps the `ChoosePixelFormat` result and says so on
+  `DBG`. `GlRenderState` enables `GL_FRAMEBUFFER_SRGB` unconditionally, and
+  the enable only converts on an sRGB-capable surface, which is why the pixel
+  format matters. Nothing checks the chosen format at run time: verifying it
+  takes a manual run on a machine with a GL driver.
 - **The platform does not own its run loop.** The `btl::RunLoop` is created by
   the caller (bqui's `App`, a test) and injected at construction; `PlatformBase`
   holds it by reference and `runLoop()` returns it. The loop must outlive the
@@ -291,3 +305,50 @@ are in the top-level `docs/`.
   for any Windows build; those assume an MSVC-compatible driver, which is why
   clang must be `clang-cl`, not `clang++` (the build notes in the repo-root
   `AGENTS.md` cover this).
+
+## Shader interface and uniforms
+
+The contract between a program and the C++ that feeds it is a
+`ShaderInterface` (`shaderinterface.h`) the caller declares: vertex attributes
+with their locations, uniform blocks with their bindings and std140 members,
+samplers with their units. `docs/design/shader-interface.md` is the design;
+`docs/decisions.md` records why it is declared rather than introspected.
+
+- **Shaders are bytes in a declared language.**
+  `RenderContext::getShaderLanguages` lists what a backend compiles (GL:
+  GLSL 330; dummy: everything) and `makeShader` takes a stage, a language
+  and a `Buffer`, so a caller picks its variant from the list instead of
+  assuming GLSL. `makeProgram` takes the two shaders and the interface.
+- **GL applies the declaration at link; reflection only validates.** The GL
+  backend sets attribute locations before linking and the block bindings and
+  sampler units after it, straight from the declaration, so GLSL 330 source
+  needs no `layout(binding = N)` and no 420pack extension. In debug builds it
+  then reflects the linked program and compares: a declared name the shader
+  lacks, or a location, binding, unit or std140 offset that differs, fails
+  loudly instead of rendering garbage. Release builds skip the comparison.
+  All of it runs on the background context, whose `glFlush` must come last:
+  the main context is not guaranteed to see program state set after it.
+  The dummy backend stores the declaration and reflects nothing, so headless
+  tests see the same resolved vertex specs as GL (`Pipeline::getVertexSpec`).
+- **Block contents come from one layout computation.** `UniformBlock<T>`
+  (`uniformblock.h`) mirrors a block as a C++ struct and checks the struct's
+  size and each `blockMember`'s offset against the computed std140 layout at
+  construction; `UniformValues` (`uniformvalues.h`) is a by-name shadow of a
+  block for parameters that arrive as names (the effect scheduler). Both
+  give the same bytes for the same block.
+- **Per-frame storage is a `UniformRing`** (`uniformring.h`): one
+  `UniformBuffer` per frame in flight, `beginFrame`, `write` a block to the
+  next slot aligned to `getUniformBufferOffsetAlignment` (GL reads it from
+  the context, dummy fixes 256), `endFrame` pushes the frame's one upload
+  into a command buffer the owner submits *before* the frame's draws. A
+  constant change is therefore not a `pushUpload` fence in the draw stream.
+- **`UniformSet` knows its interface.** It is made by `makeUniformSet(iface)`,
+  binds a range by block name or declared binding, throws
+  `std::invalid_argument` for an undeclared block or a range smaller than the
+  block, and a rebind overwrites (the GL set used to insert and keep the
+  first). `GlRenderState` skips re-binding the ranges of the set it bound
+  last, keyed on the set and its version, which every bind bumps; a cache on
+  the pointer alone would keep a rebound set's old ranges. The dummy set
+  records its bindings for tests.
+- Textures stay positional on the draw: index i binds unit i, and the
+  declaration says which sampler lives there.
