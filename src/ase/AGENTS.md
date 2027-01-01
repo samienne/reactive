@@ -299,9 +299,15 @@ are in the top-level `docs/`.
   handles. `asAttachments()` is null for a framebuffer not described by
   attachments. `asetest` includes ase's private `src/` headers on purpose, to
   test the cache and `sortDraws`.
-- **Textures and uploads.** `FORMAT_R8` is a linear single-channel 8-bit
-  format (avg's glyph coverage); the GL context sets `GL_UNPACK_ALIGNMENT` to 1
-  once at setup so its odd-width rows upload tightly packed.
+- **Textures and uploads.** A texture's size and format are fixed by
+  `makeTexture`: `TextureImpl` has no setters, `CommandBuffer::pushUpload`
+  of a whole texture asserts that the size and format it is given are the
+  texture's (and `GlTexture::setData` asserts it again on the render
+  thread), and a consumer that needs a bigger texture makes a new one, as
+  avg's glyph atlas and `TargetImage` do. `FORMAT_R8` is a linear
+  single-channel 8-bit format (avg's glyph coverage); the GL context sets
+  `GL_UNPACK_ALIGNMENT` to 1 once at setup so its odd-width rows upload
+  tightly packed.
   `CommandBuffer::pushSubUpload` replaces a rectangle of an existing texture
   (`glTexSubImage2D`). An upload, whole or sub-image, is a non-draw command,
   so it ends a run of draws (see "Command buffer and draw order") and keeps
