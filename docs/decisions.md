@@ -5,10 +5,28 @@ entries against `3ba9415` (2026-09-28); the pixel readback entry against
 `5a26b28f` (2026-11-22); the fence and backpressure entries against
 `f1595378` (2026-11-22); the remote window adapter in the frame loop entry
 against `b35b75f0` (2026-11-29); the draw order entry against `882e35a7`
-(2026-12-27).*
+(2026-12-27); the standard memory resources entry against `40e6d4f0`
+(2027-01-01).*
 
 Why non-obvious choices were made, so they are not re-litigated. Newest first.
 Each entry is intentionally short: the decision and its rationale.
+
+## btl uses the standard memory resources but keeps its own allocator
+
+`pmr::memory_resource`, `monotonic_buffer_resource`,
+`unsynchronized_pool_resource` and `new_delete_resource()` are the `std::pmr`
+ones, re-exported into namespace `pmr`. `pmr::polymorphic_allocator`, and the
+containers and helpers built on it, stay btl's own, as does
+`pmr::statistics_resource`, now a counting resource on the standard base.
+
+**Why:** btl's resources predate `<memory_resource>` and carried their own
+bugs: the monotonic resource crashed when allocating after `release()`, and
+the pool ignored `pool_options`. The allocator is kept because the standard one
+behaves differently: it does not propagate on container copy, move assignment
+or swap, and it falls back to a default resource. Code built on btl's
+allocator relies on a copied or moved value keeping its source's resource and
+on every container being given one explicitly. The statistics resource is kept
+because the standard library has no resource that counts allocations.
 
 ## Integer vectors are unaligned, so draws stable-sort directly
 
