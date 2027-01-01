@@ -7,7 +7,8 @@ OpenGL version note against `2a1b2956` (2026-11-28); the frame timeline and
 pause note against `b2a9a4aa` (2026-11-28); the cull mode, instance count and
 draw order notes against `882e35a7` (2026-12-27); the texture note against
 `f1784a9a` (2026-12-03); the WGL pixel format note against `bd81421e`
-(2027-01-01); the shader interface section against `43658e69` (2026-11-12).*
+(2027-01-01); the shader interface section against `43658e69` (2026-11-12);
+the format note against `ede84a6b` (2026-11-11).*
 
 The GPU + platform layer. Concepts are in `readme.md`; project-wide conventions
 are in the top-level `docs/`.
@@ -301,6 +302,20 @@ are in the top-level `docs/`.
   (`glTexSubImage2D`). The GL queue (`src/gl/glrenderstate.cpp`) sorts only
   the runs of draw commands between non-draw commands, so an upload, whole or
   sub-image, keeps its place relative to the draws around it.
+- **Formats.** `format.h` has four colour formats and five depth formats.
+  Colour formats make textures and are all colour-renderable under a core
+  profile (`src/gl/glformat.h` maps them to sized internal formats):
+  `FORMAT_SRGBA` -> `GL_SRGB8_ALPHA8`, `FORMAT_SRGB` -> `GL_SRGB8`,
+  `FORMAT_R8` -> `GL_R8` (all uploaded as `GL_UNSIGNED_BYTE`), and
+  `FORMAT_RGBA16F` -> `GL_RGBA16F` (uploaded as `GL_HALF_FLOAT`, linear,
+  8 bytes a pixel). Depth formats make renderbuffers only: `FORMAT_DEPTH16`,
+  `_DEPTH24`, `_DEPTH32`, `_DEPTH32F` attach at `GL_DEPTH_ATTACHMENT` and
+  `FORMAT_DEPTH24_STENCIL8` at `GL_DEPTH_STENCIL_ATTACHMENT`; `GlFramebuffer`
+  has no separate stencil target. `getBytes` is the upload pixel size the
+  buffer checks use. Every switch over `Format` lists each enumerator with no
+  `default`, so adding a format fails to compile until it is placed in each
+  of them; the dummy backend accepts any format, so `test/framebuffertest.cpp`
+  covers only the public contract, not the GL mapping.
 - The root `meson.build` adds MSVC-style flags (`/wd4251`, `/bigobj`, `/UNICODE`)
   for any Windows build; those assume an MSVC-compatible driver, which is why
   clang must be `clang-cl`, not `clang++` (the build notes in the repo-root
