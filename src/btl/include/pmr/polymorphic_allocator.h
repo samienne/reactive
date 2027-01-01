@@ -2,10 +2,18 @@
 
 #include "memory_resource.h"
 
+#include <cstddef>
 #include <utility>
 
 namespace pmr
 {
+    /**
+     * @brief Allocator that draws from a memory_resource.
+     *
+     * Unlike std::pmr::polymorphic_allocator, the resource propagates on
+     * container copy construction, copy and move assignment and swap, and
+     * there is no default resource.
+     */
     template <typename T = std::byte>
     class polymorphic_allocator
     {

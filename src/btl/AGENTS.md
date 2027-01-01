@@ -1,7 +1,8 @@
 # btl — agent notes
 
 *Last verified against `2c6969c` (2026-07-19); the promise abandonment note
-against `84e63727` (2026-11-22).*
+against `84e63727` (2026-11-22); the `pmr/` note against `40e6d4f0`
+(2027-01-01).*
 
 Small utilities used everywhere. Concepts are in `readme.md`; project-wide
 conventions are in the top-level `docs/`.
@@ -43,6 +44,14 @@ conventions are in the top-level `docs/`.
   throws there terminates. `Future<>::get()` does not rethrow (it never reads
   the result); use `getRefTuple()` or `onFailure` to observe a failure of a
   valueless future.
+- **`pmr/` keeps btl's own `polymorphic_allocator`** over the standard memory
+  resources, which the `pmr/*_resource.h` headers re-export. The exception
+  is `statistics_resource`, btl's own counting resource on the standard base,
+  which forwards to an upstream resource. The allocator propagates on
+  container copy construction, copy and move assignment and swap and has no
+  default constructor, so every container names its resource and a copy or
+  move carries it along. Switching a container to `std::pmr` silently loses
+  both.
 - Most of `btl` is header-only template code, which is why the include-dir
   firewall matters here (see `docs/conventions.md`).
 - **On Windows, posts and timers can run under the message-source callback.**
