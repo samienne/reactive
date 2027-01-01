@@ -13,7 +13,9 @@ DummyWindow::DummyWindow(PlatformBase& platform, RenderContext& context,
         Vector2i size) :
     WindowBase(context, size, 1.0f),
     platform_(platform),
-    defaultFramebuffer_(std::make_shared<DummyFramebuffer>())
+    defaultFramebuffer_(std::make_shared<DummyFramebuffer>(
+                FORMAT_SRGBA,
+                FORMAT_DEPTH24_STENCIL8))
 {
 }
 

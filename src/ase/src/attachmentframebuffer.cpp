@@ -64,6 +64,28 @@ void AttachmentFramebuffer::unsetDepthTarget()
     generation_.fetch_add(1, std::memory_order_release);
 }
 
+Format AttachmentFramebuffer::getColorFormat() const
+{
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!attachments_.color[0])
+    {
+        return FORMAT_UNKNOWN;
+    }
+
+    return attachments_.color[0]->getFormat();
+}
+
+std::optional<Format> AttachmentFramebuffer::getDepthFormat() const
+{
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!attachments_.depth)
+    {
+        return std::nullopt;
+    }
+
+    return attachments_.depth->getFormat();
+}
+
 void AttachmentFramebuffer::updateSize()
 {
     if (attachments_.color[0].has_value())

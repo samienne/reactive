@@ -2,8 +2,10 @@
 
 #include "basicfence.h"
 #include "commandbuffer.h"
+#include "drawcommand.h"
 #include "rendercommand.h"
 
+#include <cassert>
 #include <exception>
 #include <variant>
 
@@ -38,6 +40,10 @@ void DummyRenderQueue::submit(CommandBuffer&& commandBuffer)
         {
             readback->promise.setFailure(std::make_exception_ptr(
                         ReadbackFailure(ReadbackError::Unsupported)));
+        }
+        else if (auto* draw = std::get_if<DrawCommand>(&command))
+        {
+            assert(draw->getPipeline().matchesTarget(draw->getFramebuffer()));
         }
     }
 

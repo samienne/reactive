@@ -38,6 +38,9 @@ namespace ase
         void setDepthTarget(Renderbuffer buffer) override;
         void unsetDepthTarget() override;
 
+        Format getColorFormat() const override;
+        std::optional<Format> getDepthFormat() const override;
+
     private:
         WglWindow& window_;
         Vector2i pixelSize_ = Vector2i::Zero();

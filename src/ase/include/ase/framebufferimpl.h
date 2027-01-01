@@ -1,8 +1,11 @@
 #pragma once
 
+#include "format.h"
+
 #include "asevisibility.h"
 
 #include <memory>
+#include <optional>
 
 namespace ase
 {
@@ -28,6 +31,9 @@ namespace ase
 
         virtual void setDepthTarget(Renderbuffer buffer) = 0;
         virtual void unsetDepthTarget() = 0;
+
+        virtual Format getColorFormat() const = 0;
+        virtual std::optional<Format> getDepthFormat() const = 0;
     };
 } // namespace ase
 

@@ -47,5 +47,15 @@ void Framebuffer::unsetDepthTarget()
     d()->unsetDepthTarget();
 }
 
+Format Framebuffer::getColorFormat() const
+{
+    return d()->getColorFormat();
+}
+
+std::optional<Format> Framebuffer::getDepthFormat() const
+{
+    return d()->getDepthFormat();
+}
+
 } // namespace ase
 
