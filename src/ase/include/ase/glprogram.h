@@ -1,6 +1,7 @@
 #pragma once
 
 #include "programimpl.h"
+#include "shaderinterface.h"
 
 #include "asevisibility.h"
 
@@ -15,16 +16,15 @@
 namespace ase
 {
     class GlRenderContext;
-    class GlVertexShader;
-    class GlFragmentShader;
+    class GlShader;
     class GlPlatform;
     struct GlFunctions;
 
     class ASE_EXPORT GlProgram : public ProgramImpl
     {
     public:
-        GlProgram(GlRenderContext& context, GlVertexShader const& vertexShader,
-                GlFragmentShader const& fragmentShader);
+        GlProgram(GlRenderContext& context, GlShader const& vertexShader,
+                GlShader const& fragmentShader, ShaderInterface iface);
         ~GlProgram();
 
         GlProgram(GlProgram const&) = delete;
@@ -38,11 +38,14 @@ namespace ase
         /** @brief The id of the current GL object, if there is one. */
         std::optional<btl::UniqueId> getGlObjectId() const;
 
-        virtual int getUniformLocation(std::string const& name) const;
-        virtual int getAttribLocation(std::string const& name) const;
+        int getUniformLocation(std::string const& name) const override;
+        int getAttribLocation(std::string const& name) const override;
+        ShaderInterface const& getInterface() const override;
+        std::optional<ShaderInterface> reflect() const override;
 
     private:
         void destroy();
+        void bindInterface(GlFunctions const& gl);
         void programIntrospection(GlFunctions const& gl);
 
     private:
@@ -50,8 +53,8 @@ namespace ase
         GlRenderContext& context_;
         GLuint program_;
         std::optional<btl::UniqueId> id_;
+        ShaderInterface interface_;
         std::unordered_map<std::string, int> uniformLocations_;
         std::unordered_map<std::string, int> attribLocations_;
     };
 }
-
