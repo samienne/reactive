@@ -155,6 +155,8 @@ asetest = executable('asetest',
   'test/fencetest.cpp',
   'test/framebufferobjectcachetest.cpp',
   'test/framebuffertest.cpp',
+  'test/genericwindowtest.cpp',
+  'test/texturetest.cpp',
   dependencies: [gtestdep, libasedep],
   include_directories: include_directories('src'),
   )

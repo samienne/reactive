@@ -1,6 +1,8 @@
 #include "fontmanager.h"
 
 #include "textextents.h"
+#include "positionedglyph.h"
+#include "glyphbitmap.h"
 #include "font.h"
 #include "fontimpl.h"
 #include "path.h"
@@ -18,10 +20,14 @@
 #include FT_FREETYPE_H
 #include FT_CACHE_H
 #include FT_OUTLINE_H
+#include FT_SIZES_H
 
+#include <algorithm>
 #include <map>
 #include <list>
 #include <mutex>
+#include <stdexcept>
+#include <vector>
 
 namespace avg
 {
@@ -83,16 +89,35 @@ namespace
         }
 
         Path path;
-        unsigned int loadedGlyph = 0;
         float advanceX = 0.0f;
         Vector2f bearing;
         Vector2f size;
+    };
+
+    // One glyph as the walk over a text visits it: its pen origin and line
+    // in unscaled font units, y up
+    struct PenGlyph
+    {
+        unsigned int glyphIndex;
+        Glyph const& glyph;
+        Vector2f pen;
+        size_t line;
+    };
+
+    // Where a walk ended: the pen after the last glyph or newline, and the
+    // number of lines the text spans
+    struct GlyphWalk
+    {
+        Vector2f pen;
+        size_t lines;
     };
 
     struct GlyphOutline
     {
         PathBuilder pathSpec;
     };
+
+    constexpr size_t maxRasterSizes = 16;
 
     int outlineMoveTo(FT_Vector const* to, void* user);
     int outlineLineTo(FT_Vector const* to, void* user);
@@ -113,8 +138,18 @@ public:
     ~FontManagerDeferred();
 
     Glyph& getGlyph(Lock& lock, Font const& font, unsigned int glyph) const;
-    Glyph& getGlyphWithOutline(Lock& lock, Font const& font,
-            unsigned int glyph) const;
+
+    // Visits every glyph of the text in pen order, calling
+    // onGlyph(PenGlyph const&) -> bool; false stops the walk.
+    template <class TOnGlyph>
+    GlyphWalk walkGlyphs(Lock& lock, Font const& font, utf8::Utf8View text,
+            TOnGlyph&& onGlyph) const;
+
+    // Activates the face size that scales one unit of height to pixelSize
+    // pixels. The metric size must be active again before getGlyph reads
+    // the face.
+    void activateRasterSize(Lock& lock, FontImpl const& font,
+            int pixelSize) const;
 
     pmr::memory_resource* memory_;
 
@@ -143,40 +178,18 @@ Glyph& FontManagerDeferred::getGlyph(Lock& /*lock*/, Font const& font,
     if (i != cache_.end())
         return i->second;
 
+    FT_GlyphSlot slot = font.d()->face_->glyph;
+    FT_Error error = FT_Load_Glyph(font.d()->face_, glyphIndex,
+            FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP);
+    if (error)
+        throw std::runtime_error("Unable to load glyph");
+
     Glyph glyph(memory_);
-
-    // Todo: fill glyph data
-    FT_Load_Glyph(font.d()->face_, glyphIndex, FT_LOAD_NO_HINTING |
-            FT_LOAD_NO_BITMAP);
-
-    glyph.advanceX = (float)font.d()->face_->glyph->advance.x / 6400.0f;
-    glyph.loadedGlyph = glyphIndex;
-    glyph.bearing[0] = (float)font.d()->face_->glyph->metrics.horiBearingX
-        / 6400.0f;
-    glyph.bearing[1] = (float)font.d()->face_->glyph->metrics.horiBearingY
-        / 6400.0f;
-    glyph.size[0] = (float)font.d()->face_->glyph->metrics.width / 6400.0f;
-    glyph.size[1] = (float)font.d()->face_->glyph->metrics.height / 6400.0f;
-
-    auto j = cache_.insert(std::make_pair(desc, glyph));
-
-    return j->second;
-}
-
-Glyph& FontManagerDeferred::getGlyphWithOutline(Lock& lock, Font const& font,
-        unsigned int glyphIndex) const
-{
-    Glyph& glyph = getGlyph(lock, font, glyphIndex);
-    if (!glyph.path.isEmpty())
-        return glyph;
-
-    if (glyph.loadedGlyph != glyphIndex)
-    {
-        FT_Error error = FT_Load_Glyph(font.d()->face_, glyphIndex,
-                FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP);
-        if (error)
-            throw std::runtime_error("Unable to load glyph");
-    }
+    glyph.advanceX = (float)slot->advance.x / 6400.0f;
+    glyph.bearing[0] = (float)slot->metrics.horiBearingX / 6400.0f;
+    glyph.bearing[1] = (float)slot->metrics.horiBearingY / 6400.0f;
+    glyph.size[0] = (float)slot->metrics.width / 6400.0f;
+    glyph.size[1] = (float)slot->metrics.height / 6400.0f;
 
     GlyphOutline outline { memory_ };
     FT_Outline_Funcs funcs;
@@ -187,16 +200,46 @@ Glyph& FontManagerDeferred::getGlyphWithOutline(Lock& lock, Font const& font,
     funcs.shift = 0;
     funcs.delta = 0;
 
-    FT_Error error = FT_Outline_Decompose(&font.d()->face_->glyph->outline,
-            &funcs, static_cast<void*>(&outline));
+    error = FT_Outline_Decompose(&slot->outline, &funcs,
+            static_cast<void*>(&outline));
     if (error)
         throw std::runtime_error("Unable to decompose glyph outline");
 
-    /*DBG("%1 %2", glyphIndex, font.d()->face_->glyph->outline.flags
-            & (FT_OUTLINE_EVEN_ODD_FILL | FT_OUTLINE_REVERSE_FILL));*/
-
     glyph.path = std::move(outline.pathSpec).build();
-    return glyph;
+
+    auto j = cache_.insert(std::make_pair(desc, std::move(glyph)));
+
+    return j->second;
+}
+
+template <class TOnGlyph>
+GlyphWalk FontManagerDeferred::walkGlyphs(Lock& lock, Font const& font,
+        utf8::Utf8View text, TOnGlyph&& onGlyph) const
+{
+    float const lineHeight =
+        (float)font.d()->face_->size->metrics.height / 6400.0f;
+
+    GlyphWalk walk { Vector2f(0.0f, 0.0f), 1 };
+
+    for (auto c : text)
+    {
+        if (c == '\n')
+        {
+            walk.pen = Vector2f(0.0f, walk.pen[1] - lineHeight);
+            ++walk.lines;
+            continue;
+        }
+
+        unsigned int glyphIndex = FT_Get_Char_Index(font.d()->face_, c);
+        Glyph const& glyph = getGlyph(lock, font, glyphIndex);
+
+        if (!onGlyph(PenGlyph { glyphIndex, glyph, walk.pen, walk.lines - 1 }))
+            break;
+
+        walk.pen[0] += glyph.advanceX;
+    }
+
+    return walk;
 }
 
 FontManager::FontManager() :
@@ -254,26 +297,12 @@ Path FontManager::textToPath(Lock& lock, pmr::memory_resource* memory,
         Font const& font, utf8::Utf8View text)
 {
     Path result(memory);
-    Transform transform;
-    float x = 0.0;
-    float y = 0.0;
 
-    for (auto c : text)
+    d()->walkGlyphs(lock, font, text, [&](PenGlyph const& g)
     {
-        if (c == '\n')
-        {
-            y -= (float)font.d()->face_->size->metrics.height / 6400.0f;
-            transform = std::move(transform).setTranslation(x, y);
-            continue;
-        }
-
-        unsigned int glyphIndex = FT_Get_Char_Index(font.d()->face_, c);
-        Glyph& glyph = d()->getGlyphWithOutline(lock, font, glyphIndex);
-
-        result += transform * glyph.path;
-        transform = std::move(transform)
-            .translate(Vector2f(glyph.advanceX, 0.0f));
-    }
+        result += Transform().setTranslation(g.pen) * g.glyph.path;
+        return true;
+    });
 
     return result;
 }
@@ -282,67 +311,25 @@ size_t FontManager::getCharacterIndex(Lock& lock, Font const& font,
         utf8::Utf8View text, float fontHeight, ase::Vector2f pos) const
 {
     size_t result = 0;
+    float const lineHeight =
+        (float)font.d()->face_->size->metrics.height / 6400.0f;
 
-    float x = 0.0f;
-    float y = 0.0f;
-    float w = 0.0f;
-    float h = 0.0f;
-    float xBearing = 0.0f;
-    float yBearing = 0.0f;
-
-    float yStep = (float)font.d()->face_->size->metrics.height / 6400.0f;
-    bool first = true;
-
-    //for (auto i = text.begin(); i != text.end(); ++i)
-    for (auto c : text)
+    d()->walkGlyphs(lock, font, text, [&](PenGlyph const& g)
     {
-        if (c == '\n' || first)
+        float left = g.pen[0] * fontHeight;
+        float right = (g.pen[0] + g.glyph.advanceX) * fontHeight;
+        float bottom = g.pen[1] * fontHeight;
+        float top = (g.pen[1] + lineHeight) * fontHeight;
+
+        if (bottom <= pos[1] && pos[1] < top && left <= pos[0]
+                && pos[0] < right)
         {
-            h += yStep;
-            x = 0.0f;
-
-            if (!first)
-            {
-                y -= yStep;
-                continue;
-            }
-        }
-
-        unsigned int glyphIndex = FT_Get_Char_Index(font.d()->face_, c);
-        Glyph& glyph = d()->getGlyphWithOutline(lock, font, glyphIndex);
-
-        auto oldX = x;
-        x += glyph.advanceX;
-
-        auto nextY = y + yStep;
-
-        if ((y * fontHeight) <= pos[1] && pos[1] < (nextY * fontHeight) &&
-                (oldX * fontHeight) <= pos[0] && pos[0] < (x * fontHeight))
-        {
-            return result;
+            return false;
         }
 
         ++result;
-
-        if (first)
-        {
-            xBearing = glyph.bearing[0];
-            yBearing = glyph.bearing[1];
-        }
-        else
-        {
-            if (x == 0.0f)
-                xBearing = std::min(xBearing, glyph.bearing[0]);
-
-            if (y == 0.0f)
-                yBearing = std::max(yBearing, glyph.bearing[1]);
-        }
-
-        w = std::max(w, -xBearing + x + glyph.size[0] + glyph.bearing[0]);
-        h = std::max(h, -yBearing + y + glyph.size[1] + glyph.bearing[1]);
-
-        first = false;
-    }
+        return true;
+    });
 
     return result;
 }
@@ -350,66 +337,134 @@ size_t FontManager::getCharacterIndex(Lock& lock, Font const& font,
 TextExtents FontManager::getTextExtents(Lock& lock, Font const& font,
         utf8::Utf8View text, float fontHeight)
 {
-    float x = 0.0f;
-    float y = 0.0f;
+    float const lineHeight =
+        (float)font.d()->face_->size->metrics.height / 6400.0f;
+
     float w = 0.0f;
-    float h = 0.0f;
+    float h = lineHeight;
     float xBearing = 0.0f;
     float yBearing = 0.0f;
-
-    float yStep = (float)font.d()->face_->size->metrics.height / 6400.0f;
     bool first = true;
+    size_t line = 0;
 
-    //for (auto i = text.begin(); i != text.end(); ++i)
-    for (auto c : text)
+    GlyphWalk walk = d()->walkGlyphs(lock, font, text,
+            [&](PenGlyph const& g)
     {
-        if (c == '\n' || first)
-        {
-            h += yStep;
-            x = 0.0f;
+        for (; line < g.line; ++line)
+            h += lineHeight;
 
-            if (!first)
-            {
-                y -= yStep;
-                continue;
-            }
-        }
-
-        unsigned int glyphIndex = FT_Get_Char_Index(font.d()->face_, c);
-        Glyph& glyph = d()->getGlyphWithOutline(lock, font, glyphIndex);
-
-        x += glyph.advanceX;
+        float x = g.pen[0] + g.glyph.advanceX;
+        float y = g.pen[1];
 
         if (first)
         {
-            xBearing = glyph.bearing[0];
-            yBearing = glyph.bearing[1];
+            xBearing = g.glyph.bearing[0];
+            yBearing = g.glyph.bearing[1];
         }
         else
         {
             if (x == 0.0f)
-                xBearing = std::min(xBearing, glyph.bearing[0]);
+                xBearing = std::min(xBearing, g.glyph.bearing[0]);
 
             if (y == 0.0f)
-                yBearing = std::max(yBearing, glyph.bearing[1]);
+                yBearing = std::max(yBearing, g.glyph.bearing[1]);
         }
 
-        w = std::max(w, -xBearing + x + glyph.size[0] + glyph.bearing[0]);
-        h = std::max(h, -yBearing + y + glyph.size[1] + glyph.bearing[1]);
+        w = std::max(w, -xBearing + x + g.glyph.size[0] + g.glyph.bearing[0]);
+        h = std::max(h, -yBearing + y + g.glyph.size[1] + g.glyph.bearing[1]);
 
         first = false;
-    }
+        return true;
+    });
+
+    for (; line + 1 < walk.lines; ++line)
+        h += lineHeight;
 
     return TextExtents{
         Vector2f(xBearing * fontHeight, yBearing * fontHeight),
         Vector2f(w * fontHeight, h * fontHeight),
-        Vector2f(x * fontHeight, y * fontHeight)
+        Vector2f(walk.pen[0] * fontHeight, walk.pen[1] * fontHeight)
     };
+}
+
+std::vector<PositionedGlyph> FontManager::getGlyphs(Lock& lock,
+        Font const& font, utf8::Utf8View text, float height) const
+{
+    std::vector<PositionedGlyph> result;
+
+    d()->walkGlyphs(lock, font, text, [&](PenGlyph const& g)
+    {
+        result.push_back(PositionedGlyph { g.glyphIndex, g.pen * height });
+        return true;
+    });
+
+    return result;
+}
+
+GlyphBitmap FontManager::rasterizeGlyph(Lock& lock, Font const& font,
+        uint32_t glyphIndex, int pixelSize, int subpixelBin) const
+{
+    if (pixelSize < 1)
+        throw std::invalid_argument("Glyph pixel size must be positive");
+
+    if (subpixelBin < 0 || subpixelBin >= subpixelBins)
+        throw std::invalid_argument("Glyph subpixel bin out of range");
+
+    FontImpl const& impl = *font.d();
+    FT_Face face = impl.face_;
+
+    struct MetricSizeRestorer
+    {
+        FT_Size size;
+
+        ~MetricSizeRestorer()
+        {
+            FT_Activate_Size(size);
+        }
+    } restorer { impl.metricSize_ };
+
+    d()->activateRasterSize(lock, impl, pixelSize);
+
+    FT_Error error = FT_Load_Glyph(face, glyphIndex,
+            FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP);
+    if (error)
+        throw std::runtime_error("Unable to load glyph");
+
+    FT_Outline_Translate(&face->glyph->outline,
+            subpixelBin * 64 / subpixelBins, 0);
+
+    error = FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL);
+    if (error)
+        throw std::runtime_error("Unable to render glyph");
+
+    FT_Bitmap const& bitmap = face->glyph->bitmap;
+    if (bitmap.pixel_mode != FT_PIXEL_MODE_GRAY || bitmap.num_grays != 256)
+        throw std::runtime_error("Unexpected glyph bitmap format");
+
+    GlyphBitmap result;
+    result.width = (int)bitmap.width;
+    result.height = (int)bitmap.rows;
+    result.bearingX = face->glyph->bitmap_left;
+    result.bearingY = face->glyph->bitmap_top;
+    result.coverage.resize((size_t)result.width * result.height);
+
+    for (int row = 0; row < result.height; ++row)
+    {
+        unsigned char const* src = bitmap.buffer
+            + (ptrdiff_t)row * bitmap.pitch;
+        std::copy(src, src + result.width,
+                result.coverage.begin() + (ptrdiff_t)row * result.width);
+    }
+
+    return result;
 }
 
 void FontManager::unloadFont(FontImpl const& fontImpl)
 {
     auto locked = lock();
+
+    for (auto const& rasterSize : fontImpl.rasterSizes_)
+        FT_Done_Size(rasterSize.size);
 
     auto i = d()->fonts_.find(FontDesc(fontImpl.file_, fontImpl.faceIndex_));
     if (i == d()->fonts_.end() || !i->second.expired())
@@ -418,11 +473,68 @@ void FontManager::unloadFont(FontImpl const& fontImpl)
     d()->fonts_.erase(i);
 }
 
+void FontManagerDeferred::activateRasterSize(Lock& /*lock*/,
+        FontImpl const& font, int pixelSize) const
+{
+    auto& sizes = font.rasterSizes_;
+
+    auto i = std::find_if(sizes.begin(), sizes.end(),
+            [&](RasterSize const& s)
+            {
+                return s.pixelSize == pixelSize;
+            });
+
+    if (i == sizes.end())
+    {
+        if (sizes.size() >= maxRasterSizes)
+        {
+            auto oldest = std::min_element(sizes.begin(), sizes.end(),
+                    [](RasterSize const& a, RasterSize const& b)
+                    {
+                        return a.lastUse < b.lastUse;
+                    });
+
+            FT_Done_Size(oldest->size);
+            sizes.erase(oldest);
+        }
+
+        FT_Size size = nullptr;
+        if (FT_New_Size(font.face_, &size))
+            throw std::runtime_error("Unable to create font size");
+
+        FT_Activate_Size(size);
+
+        // One unit of height is 1/100 pixel at the metric size (its 26.6
+        // coordinates are divided by 6400), so this is the metric scale
+        // times pixelSize / 100.
+        FT_Size_RequestRec request = {};
+        request.type = FT_SIZE_REQUEST_TYPE_SCALES;
+        request.width = FT_MulDiv(font.metricSize_->metrics.x_scale,
+                pixelSize * 64, 6400);
+        request.height = FT_MulDiv(font.metricSize_->metrics.y_scale,
+                pixelSize * 64, 6400);
+
+        if (FT_Request_Size(font.face_, &request))
+        {
+            FT_Done_Size(size);
+            throw std::runtime_error("Unable to set font size");
+        }
+
+        sizes.push_back(RasterSize { pixelSize, size, 0 });
+        i = std::prev(sizes.end());
+    }
+    else
+    {
+        FT_Activate_Size(i->size);
+    }
+
+    i->lastUse = ++font.rasterUses_;
+}
+
 Path const& FontManager::getGlyphPath(Lock& lock, Font const& font,
         unsigned int glyphIndex) const
 {
-    Glyph& glyph = d()->getGlyphWithOutline(lock, font, glyphIndex);
-    return glyph.path;
+    return d()->getGlyph(lock, font, glyphIndex).path;
 }
 
 
